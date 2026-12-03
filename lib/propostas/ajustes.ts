@@ -1,0 +1,85 @@
+/** Validação do que o Comercial envia ao salvar a proposta (ajustes por item,
+ * distância, margem). Pura: usada na API e na tela. */
+import { FUNCOES, type AjusteItem, type Ajustes, type Equipe } from "./calculo";
+
+export const LIMITE_DIAS = 365;
+export const LIMITE_EXTRAS = 20;
+
+const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+const numOuNull = (v: unknown): number | null | undefined => {
+  if (v === null) return null;
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  return undefined;
+};
+
+/** Um ajuste muda o cálculo (e por isso exige justificativa)? */
+export const ajusteMudaCalculo = (a: AjusteItem) =>
+  a.dias != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0);
+
+export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajustes: Ajustes } | { erro: string } {
+  if (bruto == null) return { ajustes: {} };
+  if (typeof bruto !== "object" || Array.isArray(bruto)) return { erro: "Ajustes inválidos." };
+  const out: Ajustes = {};
+  for (const [id, v] of Object.entries(bruto as Record<string, unknown>)) {
+    if (!idsValidos.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
+    if (!v || typeof v !== "object") continue;
+    const a = v as Record<string, unknown>;
+    const r: AjusteItem = {};
+    const dias = numOuNull(a.dias);
+    if (dias != null) {
+      if (dias < 0 || dias > LIMITE_DIAS) return { erro: `Dias devem ficar entre 0 e ${LIMITE_DIAS}.` };
+      r.dias = Math.round(dias * 10) / 10;
+    }
+    const margem = numOuNull(a.margem);
+    if (margem != null) {
+      if (margem < 0 || margem >= 70) return { erro: "Margem do item deve ficar entre 0% e 70%." };
+      r.margem = Math.round(margem * 100) / 100;
+    }
+    if (a.equipe && typeof a.equipe === "object") {
+      const e: Partial<Equipe> = {};
+      for (const f of FUNCOES) {
+        const n = (a.equipe as Record<string, unknown>)[f];
+        if (typeof n === "number" && Number.isFinite(n)) {
+          if (n < 0 || n > 50) return { erro: "Equipe: de 0 a 50 pessoas por função." };
+          e[f] = Math.round(n);
+        }
+      }
+      if (Object.keys(e).length) r.equipe = e;
+    }
+    if (Array.isArray(a.extras)) {
+      if (a.extras.length > LIMITE_EXTRAS) return { erro: `Até ${LIMITE_EXTRAS} custos extras por item.` };
+      const ex = [];
+      for (const x of a.extras as any[]) {
+        const descricao = typeof x?.descricao === "string" ? x.descricao.trim().slice(0, 200) : "";
+        const valor = typeof x?.valor === "number" && Number.isFinite(x.valor) ? Math.round(x.valor * 100) / 100 : NaN;
+        if (!descricao || Number.isNaN(valor)) return { erro: "Custo extra: informe a descrição e o valor." };
+        if (Math.abs(valor) > 1e8) return { erro: "Custo extra grande demais." };
+        ex.push({ descricao, valor });
+      }
+      if (ex.length) r.extras = ex;
+    }
+    for (const k of ["opcional", "paralelo", "robo", "removido"] as const) {
+      const b = bool(a[k]);
+      if (b !== undefined) r[k] = b;
+    }
+    const just = typeof a.justificativa === "string" ? a.justificativa.trim().slice(0, 500) : "";
+    if (just) r.justificativa = just;
+    if (ajusteMudaCalculo(r) && !r.justificativa) return { erro: "Informe a justificativa dos ajustes de dias, equipe, margem ou custos extras." };
+    if (Object.keys(r).length) out[id] = r;
+  }
+  return { ajustes: out };
+}
+
+/** Distância em km (vazio = não informada). */
+export function validarDistancia(v: unknown): { km: number | null } | { erro: string } {
+  if (v === null || v === undefined || v === "") return { km: null };
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 10000) return { erro: "Distância deve ficar entre 0 e 10.000 km." };
+  return { km: Math.round(v) };
+}
+
+/** Margem da proposta: não pode ficar abaixo de 0 nem passar de 70%. Abaixo
+ *  da mínima é permitido (vai para aprovação da Gerência). */
+export function validarMargem(v: unknown): { margem: number } | { erro: string } {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v >= 70) return { erro: "Margem deve ficar entre 0% e 70%." };
+  return { margem: Math.round(v * 100) / 100 };
+}

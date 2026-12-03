@@ -1,0 +1,175 @@
+// Testes do cálculo da proposta (lib/propostas/calculo.ts e ajustes.ts).
+// Os parâmetros são os valores iniciais das migrações de precificação, lidos
+// dos próprios arquivos .sql (assim o teste acompanha a tabela de preços).
+//
+// Uso: npm run teste:proposta   (ou node scripts/testar-calculo-proposta.js)
+
+const path = require("path");
+const fs = require("fs");
+const Module = require("module");
+const ts = require("typescript");
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const RAIZ = path.resolve(__dirname, "..");
+const resolverOriginal = Module._resolveFilename;
+Module._resolveFilename = function (pedido, ...resto) {
+  if (pedido.startsWith("@/")) pedido = path.join(RAIZ, pedido.slice(2));
+  return resolverOriginal.call(this, pedido, ...resto);
+};
+for (const ext of [".ts", ".tsx"]) {
+  require.extensions[ext] = (mod, arquivo) => {
+    const { outputText } = ts.transpileModule(fs.readFileSync(arquivo, "utf8"), {
+      fileName: arquivo,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+    });
+    mod._compile(outputText, arquivo);
+  };
+}
+
+const { calcularProposta, faixaMobilizacao, horasPorDia } = require(path.join(RAIZ, "lib/propostas/calculo.ts"));
+const { validarAjustes } = require(path.join(RAIZ, "lib/propostas/ajustes.ts"));
+
+// ('chave', 'grupo', 'rótulo', valor, ...
+const P = {};
+for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql"]) {
+  const sql = fs.readFileSync(path.join(RAIZ, "supabase/migrations", f), "utf8");
+  for (const m of sql.matchAll(/\('([a-z_]+)',\s*'[a-z_]+',\s*'[^']*',\s*([\d.]+),/g)) P[m[1]] = Number(m[2]);
+}
+
+const proposta = (questionarios, extra = {}) => calcularProposta({ parametros: P, questionarios, distanciaKm: 100, margemPct: 25, ...extra });
+const servicos = (r) => r.itens.filter((i) => i.tipo === "servico");
+const perto = (a, b, tol = 0.02) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
+
+test("parâmetros lidos das migrações", () => {
+  assert.equal(P.pct_impostos, 21);
+  assert.equal(P.custo_robo, 1890);
+  assert.equal(P.equipe_limpeza_tecnico, 1);
+  assert.equal(P.equipe_pig_vdt, 2);
+});
+
+test("costado: área de teto + costado, 15% e preparação", () => {
+  const r = proposta([{ id: "q1", tipo: "costado", respostas: { faces: ["costado", "teto"], equipamentos: [{ tag: "TQ-1", diametro: "20", altura: "15" }] } }]);
+  const [it] = servicos(r);
+  // teto 314,16 + costado 942,48 = 1256,64 m² → ⌈1256,64/400 × 1,15⌉ = ⌈3,61⌉ = 4 + 2 preparação
+  assert.equal(it.diasCalculados, 6);
+  assert.ok(it.robo, "robô ligado por padrão no costado");
+  assert.ok(it.custos.some((c) => c.descricao.startsWith("Bomba de alta pressão")));
+  assert.ok(it.custos.some((c) => c.descricao.startsWith("Robô") && c.total === 6 * 1890));
+});
+
+test("preço = custo ÷ 0,49 e margem do total = 25%", () => {
+  const r = proposta([{ id: "q1", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "TQ-1", diametro: "10", altura: "10" }] } }]);
+  for (const i of r.itens) perto(i.preco, i.custo / 0.49);
+  perto(r.totais.margemPct, 25, 0.05);
+  assert.equal(r.totais.abaixoMinimo, false);
+  perto(r.totais.impostos + r.totais.comissao + r.totais.negociacao + r.totais.margem + r.totais.custo, r.totais.preco, 0.05);
+});
+
+test("margem abaixo da mínima é sinalizada", () => {
+  const r = proposta([{ id: "q1", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "TQ-1", diametro: "10", altura: "10" }] } }], { margemPct: 20 });
+  assert.equal(r.totais.abaixoMinimo, true);
+});
+
+test("torre: sedimentos por células, montagem e separação com geobag", () => {
+  const r = proposta([{ id: "t", tipo: "torre", respostas: {
+    servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_hora_inicio: "8", seg_hora_fim: "17",
+    equipamentos: [{ tag: "TR-1", celulas: "12", comprimento: "10", largura: "10", sedimentos: "10" }],
+  } }]);
+  const [fase1, fase2] = servicos(r);
+  assert.equal(fase1.diasCalculados, 4);
+  // 1200 m² × 0,1 = 120 m³; 1,5 × 6 h = 9 m³/dia → ⌈13,33 × 1,15⌉ = 16 + 2 montagem
+  assert.equal(fase2.diasCalculados, 18);
+  assert.ok(fase2.opcional, "limpeza depende da batimetria: opcional");
+  assert.match(fase2.nota, /batimetria/);
+  const bag = fase2.custos.find((c) => c.descricao.startsWith("Cage bag"));
+  assert.equal(bag.qtd, 240);
+  perto(bag.unitario, 65);
+  // bacia de contenção vai para o primeiro item obrigatório que usa separação; como a fase 2 é opcional, fica nela
+  assert.ok(fase2.custos.some((c) => c.descricao.startsWith("Bacia")));
+  // rádios e relatório no primeiro item obrigatório (fase 1)
+  assert.ok(fase1.custos.some((c) => c.descricao.startsWith("Rádios")));
+  // opcional fica fora do total principal
+  assert.ok(r.totais.precoComOpcionais > r.totais.preco);
+  assert.equal(r.totais.prazoDias, r.itens[0].dias + 4);
+});
+
+test("horas por dia: horário curto reduz, longo fica no padrão", () => {
+  assert.equal(horasPorDia(P, { seg_hora_inicio: "8", seg_hora_fim: "12" }).horas, 4);
+  assert.equal(horasPorDia(P, { seg_hora_inicio: "7", seg_hora_fim: "17" }).horas, 6);
+  assert.equal(horasPorDia(P, {}).horas, 6);
+});
+
+test("mobilização por faixa de distância", () => {
+  assert.deepEqual([faixaMobilizacao(P, 100).dias, faixaMobilizacao(P, 100).aereo], [1, false]);
+  assert.deepEqual([faixaMobilizacao(P, 450).dias, faixaMobilizacao(P, 450).aereo], [2, false]);
+  assert.equal(faixaMobilizacao(P, 1200).aereo, true);
+  assert.equal(faixaMobilizacao(P, null).estimado, true);
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  const aereo = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25 });
+  const mob = aereo.itens.find((i) => i.id === "mobilizacao");
+  assert.ok(mob.custos.some((c) => c.descricao.startsWith("Aéreo") && c.qtd === 3));
+});
+
+test("integração: dias do questionário entram uma vez", () => {
+  const resp = { seg_integracao: "sim", seg_integracao__detalhe: "2", faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] };
+  const r = proposta([{ id: "q", tipo: "costado", respostas: resp }]);
+  const integ = r.itens.filter((i) => i.tipo === "integracao");
+  assert.equal(integ.length, 1);
+  assert.equal(integ[0].dias, 2);
+  // bomba de alta pressão só uma vez, mesmo com dois tanques
+  assert.equal(r.itens.flatMap((i) => i.custos).filter((c) => c.descricao.startsWith("Bomba")).length, 1);
+});
+
+test("pig: limpeza, dummy e inspeção com VDT", () => {
+  const r = proposta([{ id: "p", tipo: "pig", respostas: { proposito_limpeza: ["obstrucao"], proposito_inspecao: ["corrosao"], equipamentos: [{ tag: "D-1", comprimento: "4500", diametro: "200" }] } }]);
+  const s = servicos(r);
+  assert.deepEqual(s.map((i) => i.dias), [2, 1, 1]);
+  assert.equal(s[2].equipe.tecnico_vdt, 2);
+  assert.ok(s[2].custos.some((c) => c.descricao.startsWith("Técnico de VDT")));
+});
+
+test("dutos: metros por dia com 15%", () => {
+  const r = proposta([{ id: "d", tipo: "dutos", respostas: { proposito: ["trinca"], equipamentos: [{ tag: "L-1", comprimento: "370", diametro: "1000" }] } }]);
+  assert.equal(servicos(r)[0].diasCalculados, 6); // ⌈370/75 × 1,15⌉ = ⌈5,67⌉
+});
+
+test("dados em branco marcam a proposta como estimada", () => {
+  const r = proposta([{ id: "a", tipo: "agua", respostas: { servicos: ["limpeza"], equipamentos: [{ tag: "TQ", formato: "circular", diametro: "18" }] } }]);
+  assert.equal(r.estimado, true);
+  assert.ok(servicos(r)[0].avisos.some((a) => /sedimentos/.test(a)));
+});
+
+test("ajustes: dias, remover, paralelo e extras", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] } }];
+  const base = proposta(q);
+  const [a, b] = servicos(base);
+  const r = proposta(q, { ajustes: {
+    [a.id]: { dias: 10, justificativa: "acesso difícil", extras: [{ descricao: "Andaime", valor: 1000 }] },
+    [b.id]: { paralelo: true },
+  } });
+  const [a2, b2] = servicos(r);
+  assert.equal(a2.dias, 10);
+  assert.ok(a2.ajustado);
+  assert.ok(a2.custos.some((c) => c.descricao === "Andaime" && c.total === 1000));
+  assert.equal(r.totais.prazoDias, r.itens[0].dias + 10); // B em paralelo não soma
+  // B em paralelo: equipe extra viaja
+  assert.equal(r.itens[0].equipe.tecnico, 2);
+  const sem = proposta(q, { ajustes: { [b.id]: { removido: true } } });
+  assert.ok(sem.totais.preco < base.totais.preco);
+});
+
+test("raspador não gera itens", () => {
+  const r = proposta([{ id: "r", tipo: "raspador", respostas: { equipamentos: [{ tag: "D" }] } }]);
+  assert.equal(r.itens.length, 0);
+  assert.ok(r.avisos.some((a) => /Raspador/.test(a)));
+});
+
+test("validarAjustes exige justificativa e descarta itens que não existem", () => {
+  const ids = new Set(["x"]);
+  assert.ok("erro" in validarAjustes({ x: { dias: 3 } }, ids));
+  const ok = validarAjustes({ x: { dias: 3, justificativa: "ok" }, y: { dias: 1 } }, ids);
+  assert.deepEqual(ok, { ajustes: { x: { dias: 3, justificativa: "ok" } } });
+  assert.deepEqual(validarAjustes({ x: { opcional: true } }, ids), { ajustes: { x: { opcional: true } } });
+  assert.ok("erro" in validarAjustes({ x: { dias: 999, justificativa: "a" } }, ids));
+});

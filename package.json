@@ -9,7 +9,8 @@
     "lint": "next lint",
     "manual:robo": "node scripts/gerar-manual-assistente.js",
     "miniaturas:coleta": "node scripts/gerar-miniaturas-coleta.js",
-    "teste:dashboard": "node scripts/testar-dashboard-comercial.js"
+    "teste:dashboard": "node scripts/testar-dashboard-comercial.js",
+    "teste:proposta": "node scripts/testar-calculo-proposta.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",

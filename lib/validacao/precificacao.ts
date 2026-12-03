@@ -18,7 +18,8 @@ export interface ParametroPrecificacao {
 /** Ordem e texto dos grupos na tela. pendente = um dos pontos em aberto da especificação. */
 export const GRUPOS_PRECIFICACAO: { grupo: string; titulo: string; descricao: string }[] = [
   { grupo: "equipe", titulo: "1. Diárias da equipe", descricao: "Valor por função, em vez de por pessoa. Entra nos dias de cada fase em que a função trabalha." },
-  { grupo: "inspecao", titulo: "2. Dias padrão de inspeção", descricao: "Dias de serviço por equipamento (ou metros por dia, no duto). O Comercial ainda pode ajustar em cada proposta." },
+  { grupo: "equipe_padrao", titulo: "Equipe padrão por serviço", descricao: "Quantas pessoas de cada função vão em cada tipo de serviço. A proposta parte daqui e o Comercial pode mudar item a item." },
+  { grupo: "inspecao",titulo: "2. Dias padrão de inspeção", descricao: "Dias de serviço por equipamento (ou metros por dia, no duto). O Comercial ainda pode ajustar em cada proposta." },
   { grupo: "mobilizacao", titulo: "3. Mobilização", descricao: "Distância da base (Itu/SP) até o local do serviço. Define os dias de viagem e quando a viagem é aérea." },
   { grupo: "limpeza", titulo: "4. Padrões de limpeza", descricao: "Produtividade, horas de trabalho e insumos usados no cálculo dos dias de limpeza. Horas/dia é o padrão quando o cliente não informa o horário." },
   { grupo: "custos", titulo: "Custos unitários", descricao: "Estadia, transporte, equipamentos e insumos." },
