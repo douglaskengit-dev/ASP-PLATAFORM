@@ -52,7 +52,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   ]);
   // Oportunidades abertas do cliente (para registrar o envio no Follow-up).
   const { data: procs } = await supabase.from("gp_processos").select("id, titulo, resultado").eq("orgao_id", p.orgao_id).order("updated_at", { ascending: false }).limit(30);
-  const idsPessoas = Array.from(new Set([p.atualizado_por, p.aprovacao_pedida_por, p.aprovado_por, p.enviada_por, ...(hist || []).map((h: any) => h.por)].filter(Boolean)));
+  const idsPessoas = Array.from(new Set([p.atualizado_por, p.aprovacao_pedida_por, p.aprovado_por, p.enviada_por, p.resposta_por, ...(hist || []).map((h: any) => h.por)].filter(Boolean)));
   const { data: pessoas } = idsPessoas.length ? await supabase.from("gp_profiles").select("id, nome_completo").in("id", idsPessoas) : { data: [] };
   const nome = (id: string | null | undefined) => (id && (pessoas || []).find((x: any) => x.id === id)?.nome_completo) || null;
   const porId = new Map((qAtuais || []).map((q: any) => [q.id, q]));
@@ -83,6 +83,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       aprovacao_pedida_em: p.aprovacao_pedida_em ?? null, aprovacao_pedida_por: nome(p.aprovacao_pedida_por),
       aprovado_em: p.aprovado_em ?? null, aprovado_por: nome(p.aprovado_por),
       enviada_em: p.enviada_em ?? null, enviada_por: nome(p.enviada_por), tem_documento: !!p.documento,
+      itens_aceitos: Array.isArray(p.itens_aceitos) ? p.itens_aceitos : null, valor_aceito: p.valor_aceito == null ? null : Number(p.valor_aceito),
+      resposta_em: p.resposta_em ?? null, resposta_por: nome(p.resposta_por), resposta_obs: p.resposta_obs ?? null,
     },
     oportunidades: (procs || []).filter((x: any) => !x.resultado || x.resultado === "aberta").map((x: any) => ({ id: x.id, titulo: x.titulo })),
     historico: (hist || []).map((h: any) => ({ de: h.de, para: h.para, motivo: h.motivo, por: nome(h.por), em: h.em })),

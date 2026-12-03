@@ -323,4 +323,12 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   opcionais", prazo, validade (dias, padrão 30) e condições (texto livre). Não
   mostra custo, margem nem memória. Itens removidos e itens fixos de valor
   zero ficam de fora. Antes da aprovação sai marcado "RASCUNHO".
-- Ainda não: resposta do cliente item a item (9.7) e "Fechar ganho" com as OSs (9.8).
+- Resposta do cliente (9.7), migração `20261210100000_asp_propostas_resposta`:
+  em "enviada", **Registrar resposta do cliente** marca os serviços aceitos
+  (`resultadoDaResposta` em `lib/propostas/fluxo.ts`). Todos os principais →
+  aceita; parte → aceita em parte; nenhum → recusada (motivo obrigatório).
+  Mobilização e integração entram com qualquer serviço aceito. O valor aceito
+  é a soma dos preços, sem recalcular; vira o valor da oportunidade e a versão
+  no Follow-up fica aceita (ou recusada). **Desfazer a resposta** volta para
+  enviada.
+- Ainda não: "Fechar ganho" criando as OSs dos itens aceitos (9.8).

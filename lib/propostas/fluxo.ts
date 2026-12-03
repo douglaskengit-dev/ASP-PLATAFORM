@@ -6,11 +6,12 @@
  * proposta ainda não respondida pode ser cancelada. Puro (sem Supabase). */
 import type { SituacaoProposta } from "./situacao";
 
-export type AcaoProposta = "pedir_aprovacao" | "aprovar" | "devolver" | "reabrir" | "enviar" | "cancelar";
+export type AcaoProposta = "pedir_aprovacao" | "aprovar" | "devolver" | "reabrir" | "enviar" | "responder" | "desfazer_resposta" | "cancelar";
 
 export const ROTULO_ACAO: Record<AcaoProposta, string> = {
   pedir_aprovacao: "Enviar para aprovação", aprovar: "Aprovar", devolver: "Devolver ao Comercial",
-  reabrir: "Voltar para rascunho", enviar: "Registrar envio ao cliente", cancelar: "Cancelar proposta",
+  reabrir: "Voltar para rascunho", enviar: "Registrar envio ao cliente", responder: "Registrar resposta do cliente",
+  desfazer_resposta: "Desfazer a resposta", cancelar: "Cancelar proposta",
 };
 
 export const ehAcaoProposta = (v: unknown): v is AcaoProposta => typeof v === "string" && v in ROTULO_ACAO;
@@ -56,6 +57,13 @@ export function transicao(acao: AcaoProposta, c: Contexto): Transicao {
     case "enviar":
       if (c.situacao !== "aprovada") return { erro: "Só uma proposta aprovada pode ser enviada ao cliente." };
       return { para: "enviada" };
+    case "responder":
+      // A situação final (aceita, aceita em parte, recusada) sai dos itens aceitos: resultadoDaResposta.
+      if (c.situacao !== "enviada") return { erro: "Só uma proposta enviada recebe a resposta do cliente." };
+      return { para: "aceita" };
+    case "desfazer_resposta":
+      if (!["aceita", "aceita_parcial", "recusada"].includes(c.situacao)) return { erro: "Esta proposta não tem resposta registrada." };
+      return { para: "enviada" };
     case "cancelar":
       if (!["rascunho", "em_aprovacao", "aprovada", "enviada"].includes(c.situacao)) return { erro: "Esta proposta já foi encerrada." };
       return { para: "cancelada" };
@@ -64,7 +72,7 @@ export function transicao(acao: AcaoProposta, c: Contexto): Transicao {
 
 /** Ações que a tela oferece nesta situação (as que a regra aceitaria). */
 export function acoesPossiveis(c: Contexto): AcaoProposta[] {
-  const todas: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "devolver", "reabrir", "enviar", "cancelar"];
+  const todas: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "devolver", "reabrir", "enviar", "responder", "desfazer_resposta", "cancelar"];
   return todas.filter((a) => !("erro" in transicao(a, c)));
 }
 
@@ -82,4 +90,28 @@ export function somarDias(data: string, dias: number): string {
   const d = new Date(`${data}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + dias);
   return d.toISOString().slice(0, 10);
+}
+
+/** Item como entra na resposta do cliente (do resultado do cálculo). */
+export interface ItemResposta { id: string; tipo: "mobilizacao" | "integracao" | "servico"; preco: number; opcional: boolean; removido: boolean }
+
+/** Resposta do cliente (seção 9.7): ele aceita serviço por serviço.
+ *  · Com ao menos um serviço aceito, mobilização e integração entram sempre.
+ *  · Todos os serviços principais aceitos → "aceita" (opcionais à parte);
+ *    parte deles → "aceita_parcial"; nenhum → "recusada".
+ *  · O valor aceito é a soma dos preços dos itens, sem recalcular (para
+ *    reprecificar, o Comercial faz uma nova proposta). */
+export function resultadoDaResposta(itens: ItemResposta[], aceitosIds: string[]):
+  { situacao: "aceita" | "aceita_parcial" | "recusada"; aceitos: string[]; valor: number } {
+  const vis = itens.filter((i) => !i.removido);
+  const servicos = vis.filter((i) => i.tipo === "servico");
+  const marcados = new Set(aceitosIds);
+  const aceitosServ = servicos.filter((i) => marcados.has(i.id));
+  if (!aceitosServ.length) return { situacao: "recusada", aceitos: [], valor: 0 };
+  const fixos = vis.filter((i) => i.tipo !== "servico");
+  const aceitos = [...fixos, ...aceitosServ];
+  const principais = servicos.filter((i) => !i.opcional);
+  const todos = principais.every((i) => marcados.has(i.id));
+  const valor = Math.round(aceitos.reduce((s, i) => s + i.preco, 0) * 100) / 100;
+  return { situacao: todos ? "aceita" : "aceita_parcial", aceitos: aceitos.map((i) => i.id), valor };
 }
