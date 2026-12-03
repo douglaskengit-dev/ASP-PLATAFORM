@@ -5,8 +5,9 @@ o sistema calcula dias, custos e preço no mesmo modelo das planilhas de
 `Questinoarios/Base de Calculo`, e a proposta só vai para o Follow-up depois de
 aprovada.
 
-Este documento é só a regra de cálculo. Tela, aprovação e passagem para o
-Follow-up ficam para a especificação do módulo.
+Este documento traz a regra de cálculo (seções 1 a 8) e o fluxo da proposta
+com vários serviços, da montagem ao Fechar ganho (seção 9). Tela e layout do
+documento ficam para a especificação do módulo.
 
 ## 1. Decisões já tomadas (03/12/2026)
 
@@ -16,6 +17,7 @@ Follow-up ficam para a especificação do módulo.
 | Margem de segurança nos dias | **15%** para todos os serviços (planilhas usavam 30% no costado, 15% na torre e 100% no tanque SCI). |
 | Robô | **Diária de uso de R$ 1.890/dia**, como os outros equipamentos. Não entra mais o investimento inteiro num orçamento (a planilha de costado lançava R$ 170.100). |
 | Negociação | **2%** do preço. |
+| Vários serviços | Uma proposta reúne vários **itens** (serviço × equipamento) de **um local**. Mobilização e integração entram **uma vez só**, como itens próprios. Detalhes na seção 9. |
 | Valores padrão | **Todos editáveis.** Nenhum número desta especificação fica fixo no código: percentuais, diárias, produtividades, vazão, horas/dia, dias de montagem, sobretaxas e dias de inspeção são parâmetros que a Gerência altera na tabela de preços (seção 5). |
 
 ## 2. Fórmula do preço
@@ -29,14 +31,18 @@ Preço de venda    = Custo operacional ÷ (1 − impostos − comissão − nego
 Cada linha aparece em R$ e em % do preço, como nas planilhas (impostos, comissão,
 negociação, margem, custo).
 
+A fórmula vale **para cada item** da proposta e para a mobilização e a
+integração (seção 9.3). O preço da proposta é a soma dos preços dos itens. A
+margem mínima é conferida **no total** (seção 9.4).
+
 ## 3. Fases e dias
 
 Igual às planilhas: cada item de custo entra nas fases em que é usado.
 
 | Fase | Dias |
 |---|---|
-| Mobilização / desmobilização | parâmetro por faixa de distância da base (Itu/SP); viagem aérea acima de uma distância limite |
-| Integração | resposta 1 do bloco de Segurança ("Duração: __ dias"); 0 se não houver integração |
+| Mobilização / desmobilização | parâmetro por faixa de distância da base (Itu/SP); viagem aérea acima de uma distância limite. **Uma vez por proposta** |
+| Integração | resposta 1 do bloco de Segurança ("Duração: __ dias"); 0 se não houver integração. **Uma vez por proposta** |
 | Serviço (uma ou mais fases) | regra do serviço (seção 4) |
 
 **Arredondamento:** dias de serviço sempre arredondados **para cima** depois da
@@ -178,3 +184,100 @@ e confirma. A tabela é `gp_precificacao_parametros` (migração
 5. **Mobilização:** faixas de distância, dias de viagem e a partir de quantos km
    a viagem é aérea.
 6. **Horas de trabalho por dia** padrão (6 h) e vazão padrão da bomba (1,5 m³/h).
+
+## 9. Proposta com vários serviços (decidido em 04/12/2026)
+
+As planilhas já juntam serviços: tanque SCI (visual + batimetria, limpeza, UT de
+fundo), torre (visual + batimetria, depois limpeza), costado (2 tanques), duto
+(limpeza com pig, dummy, VDT) e DOW (visual + UT em 5 tanques). O sistema segue
+o mesmo modelo.
+
+### 9.1 Estrutura
+
+```
+Proposta  = cliente + UM local (cidade/UF) + questionário(s) respondido(s)
+  ├─ Mobilização / desmobilização   (item próprio, uma vez)
+  ├─ Integração                     (item próprio, uma vez; 0 se não houver)
+  └─ Itens: serviço × equipamento   (ex.: "Limpeza — TQ-111", "UT de fundo — V-172")
+        cada item: dias (seção 4), custos, preço, margem, obrigatório ou opcional
+```
+
+- **Um local por proposta.** Locais diferentes têm mobilização diferente e viram
+  propostas separadas, mesmo que o cliente seja o mesmo.
+- **Mais de um questionário por proposta**, quando o cliente pede serviços em
+  tipos diferentes de equipamento no mesmo local (por exemplo, tanque e duto).
+- **Itens vêm do questionário**: cada serviço marcado × cada linha da tabela
+  "Equipamentos". O Comercial pode tirar, acrescentar ou ajustar itens.
+
+### 9.2 Dias e ordem de execução
+
+- **Sequência por padrão**: os dias de serviço dos itens se somam, na ordem da
+  proposta, com a mesma equipe.
+- **Em paralelo**, quando houver duas equipes: o Comercial marca o item como
+  paralelo; os dias dele não somam no prazo total, mas a equipe extra (diárias,
+  hotel, refeição) entra no custo.
+- Prazo total = mobilização + integração + dias dos itens em sequência.
+
+### 9.3 Custos compartilhados
+
+- **Mobilização** (viagem, aéreo ou combustível, dias de viagem da equipe) e
+  **integração** (diárias, hotel, refeição nos dias de integração) são
+  calculadas uma vez e aparecem como itens próprios, com preço próprio, como nas
+  planilhas.
+- Itens fixos por obra (rádios, relatório, banheiro químico, bacia de contenção)
+  entram uma vez, no primeiro item que os usa.
+- **Sem desconto automático por pacote:** a economia de juntar serviços já
+  aparece porque a mobilização e a integração são cobradas uma vez só.
+
+### 9.4 Margem
+
+- Cada item mostra a sua margem.
+- A **margem mínima (25%) é conferida no total** da proposta. Abaixo dela, a
+  proposta vai para aprovação da Gerência.
+- Um item com margem abaixo do mínimo é **sinalizado**, sem bloquear, quando o
+  total está acima do mínimo.
+
+### 9.5 Itens opcionais e dependentes
+
+- Item **opcional**: o cliente pode aceitar ou não; aparece destacado no
+  documento e não entra no total principal (o documento mostra "Total" e
+  "Total com opcionais").
+- Item **estimado / dependente**: quando o valor depende de outro serviço (ex.:
+  limpeza da torre depois da batimetria), fica na mesma proposta como opcional,
+  com a nota **"valor revisado após a batimetria"**. Depois da fase 1, o
+  Comercial registra uma nova versão da proposta com o valor revisado.
+
+### 9.6 Fluxo
+
+```
+1. Questionário(s)    → um por tipo de equipamento; cada um marca os serviços pedidos
+2. Montagem           → proposta = cliente + local + itens (serviço × equipamento)
+3. Cálculo            → dias de cada item somados na ordem de execução;
+                        mobilização e integração uma vez, como itens próprios
+4. Aprovação interna  → margem total abaixo de 25% vai para a Gerência
+5. Envio ao cliente   → um documento: preço por item + total; opcionais destacados
+6. Resposta           → aceite total ou parcial, item por item
+7. Follow-up          → oportunidade com o valor dos itens aceitos
+8. Fechar ganho       → projeto; uma OS por equipamento × serviço aceito, com as datas da Operação
+```
+
+### 9.7 Aceite parcial
+
+- O cliente aceita **item por item**.
+- Se ao menos um item for aceito, **mobilização e integração entram sempre**.
+- O valor da oportunidade no Follow-up passa a ser a soma dos itens aceitos
+  (mais mobilização e integração). Os itens recusados ficam registrados na
+  proposta.
+- Aceitar só parte muda os custos compartilhados por item, mas **não recalcula
+  a proposta automaticamente**: se o Comercial quiser reprecificar, registra uma
+  nova versão.
+
+### 9.8 Do ganho às OSs
+
+- **Uma OS por equipamento × serviço aceito**, como o sistema já faz (cada OS
+  tem um procedimento do Catálogo).
+- O "Fechar ganho" cria o projeto e as OSs de uma vez, na ordem dos itens, com
+  as datas da Operação encadeadas pelos dias calculados de cada item.
+- O tanque de cada OS vem da linha da tabela "Equipamentos" do questionário
+  (formato, medidas, material, origem da água).
+
