@@ -59,7 +59,7 @@ em `supabase/schema-unificado.sql`. A `gp_propostas` antiga permanece até o cut
 **Portar do GRUPO-BRID (Python → TypeScript):**
 - CRUD de processos do Follow-up (abrir por ofício, fases auto/manual, excluir com limpeza de storage).
 - `POST /api/processos/[id]/tr` — upload do TR no card.
-- `POST /api/processos/[id]/gerar` — pipeline TR → proposta via IA (prompt JSON + render DOCX).
+- `POST /api/processos/[id]/gerar` — pipeline TR → proposta via IA (prompt JSON + render DOCX). *(Removido em dezembro/2026.)*
 - Gerador de ofícios FIA + persistência no catálogo (drop do Follow-up).
 
 | # | Decisão | Opções | SOT |
