@@ -18,6 +18,7 @@ import AdminUsuariosConteudo from "./AdminUsuariosConteudo";
 import { corPerfil, NOMES_PERFIL, textoAvatarPerfil } from "@/lib/perfil";
 import { hrefDashboard } from "@/lib/asp/dashboard-acesso";
 import { podeUsarCrm } from "@/lib/validacao/crm";
+import { podeVerPrecificacao } from "@/lib/validacao/precificacao";
 
 type ModalId = "orgaos" | "historico" | "perfil" | "admin" | null;
 type TipoPerfil = "admin" | "editor" | "visualizador" | null;
@@ -195,6 +196,7 @@ export default function BarraUsuario() {
     { href: "/projetos", rotulo: "Projetos" },
     { href: "/arquivos", rotulo: "Arquivos" },
     { href: "/catalogo", rotulo: "Catálogo" },
+    ...(podeVerPrecificacao(tipoPerfil) ? [{ href: "/precificacao", rotulo: "Precificação" }] : []),
     { href: "/lixeira", rotulo: "Lixeira" },
   ];
 
