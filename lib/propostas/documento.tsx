@@ -48,6 +48,8 @@ export interface DadosDocumento {
   /** Pré-visualização de proposta ainda não aprovada: marca "RASCUNHO". */
   rascunho: boolean;
   resultado: ResultadoCalculo;
+  /** Número da revisão (1 = original; acima de 1 aparece "Rev. N"). */
+  revisao?: number;
   /** PNG do logotipo (opcional). */
   logo?: Buffer | null;
 }
@@ -87,7 +89,7 @@ export function DocumentoProposta(d: DadosDocumento) {
   const { principais, opcionais } = itensDoDocumento(d.resultado);
   const t = d.resultado.totais;
   const temOpcionais = opcionais.length > 0;
-  const ref = d.id.slice(0, 8).toUpperCase();
+  const ref = `${d.id.slice(0, 8).toUpperCase()}${d.revisao && d.revisao > 1 ? ` Rev. ${d.revisao}` : ""}`;
   return (
     <Document title={`Proposta ${d.titulo}`} author="ASP — Advanced Services Provider">
       <Page size="A4" style={s.pagina}>

@@ -367,3 +367,10 @@ test("fechar ganho: datas encadeadas pelos dias, paralelos juntos, desmarcados f
     { inicio: "2026-12-31", fim: "2027-01-03" },
   ]);
 });
+
+test("revisão: só de proposta que já saiu, uma por proposta; substituída não muda mais", () => {
+  for (const s of ["enviada", "aceita", "aceita_parcial", "recusada", "cancelada"]) assert.ok("ok" in fluxo.podeRevisar({ situacao: s }), s);
+  for (const s of ["rascunho", "em_aprovacao", "aprovada", "substituida"]) assert.ok("erro" in fluxo.podeRevisar({ situacao: s }), s);
+  assert.ok("erro" in fluxo.podeRevisar({ situacao: "enviada", substituida_por: "x" }));
+  assert.deepEqual(fluxo.acoesPossiveis({ situacao: "substituida", perfil: "admin", abaixoMinimo: false }), []);
+});

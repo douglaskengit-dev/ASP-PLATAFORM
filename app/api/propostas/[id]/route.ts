@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { podeUsarCrm } from "@/lib/validacao";
 import {
@@ -85,6 +86,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       enviada_em: p.enviada_em ?? null, enviada_por: nome(p.enviada_por), tem_documento: !!p.documento,
       itens_aceitos: Array.isArray(p.itens_aceitos) ? p.itens_aceitos : null, valor_aceito: p.valor_aceito == null ? null : Number(p.valor_aceito),
       resposta_em: p.resposta_em ?? null, resposta_por: nome(p.resposta_por), resposta_obs: p.resposta_obs ?? null,
+      // Revisão (migração 20261211100000; sem ela: Rev. 1, sem vínculos).
+      numero_revisao: p.numero_revisao ?? 1, revisao_de: p.revisao_de ?? null, substituida_por: p.substituida_por ?? null,
+      tem_revisao: p.numero_revisao !== undefined,
     },
     oportunidades: (procs || []).filter((x: any) => !x.resultado || x.resultado === "aberta").map((x: any) => ({ id: x.id, titulo: x.titulo })),
     historico: (hist || []).map((h: any) => ({ de: h.de, para: h.para, motivo: h.motivo, por: nome(h.por), em: h.em })),
@@ -183,8 +187,22 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const a = await exigirAcesso();
   if (a.resp) return a.resp;
   const supabase = getSupabaseRouteClient();
-  const { data, error } = await supabase.from("gp_propostas").delete().eq("id", params.id).eq("situacao", "rascunho").select("id");
+  const { data, error } = await supabase.from("gp_propostas").delete().eq("id", params.id).eq("situacao", "rascunho").select("*");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   if (!data?.length) return NextResponse.json({ erro: "Só dá para excluir um rascunho (criado por você, ou sendo administrador)." }, { status: 409 });
-  return NextResponse.json({ ok: true });
+  // Revisão excluída: a proposta anterior volta à situação de antes.
+  const anterior = (data[0] as any).revisao_de as string | null | undefined;
+  if (anterior) await restaurarAnterior(anterior, a.profile!.id);
+  return NextResponse.json({ ok: true, anterior: anterior || null });
+}
+
+async function restaurarAnterior(id: string, por: string) {
+  const admin = getSupabaseAdmin();
+  const { data: h } = await admin.from("gp_proposta_historico").select("de").eq("proposta_id", id).eq("para", "substituida")
+    .order("em", { ascending: false }).limit(1);
+  const de = (h?.[0] as any)?.de as string | undefined;
+  if (!de) return;
+  const { data: feito } = await admin.from("gp_propostas").update({ situacao: de, substituida_por: null })
+    .eq("id", id).eq("situacao", "substituida").select("id");
+  if (feito?.length) await admin.from("gp_proposta_historico").insert({ proposta_id: id, de: "substituida", para: de, motivo: "Revisão excluída.", por });
 }

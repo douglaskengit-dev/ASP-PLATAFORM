@@ -12,7 +12,7 @@ import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas
 interface Item {
   id: string; titulo: string; situacao: SituacaoProposta; local: string | null; cliente: string | null;
   preco_total: number | null; margem_total_pct: number | null; prazo_dias: number | null; estimada: boolean;
-  atualizado_em: string; criado_por: string | null;
+  atualizado_em: string; criado_por: string | null; numero_revisao: number;
 }
 interface Orgao { id: string; razao_social: string; cidade?: string; uf?: string }
 interface Q { id: string; titulo: string; situacao: string; revisado_em: string | null }
@@ -118,6 +118,7 @@ export default function PropostasPage() {
               <li key={p.id} style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderTop: "1px solid var(--borda)", flexWrap: "wrap" }}>
                 <span style={{ minWidth: 0 }}>
                   <Link href={`/propostas/${p.id}`} style={{ fontWeight: 700 }}>{p.titulo}</Link>
+                  {p.numero_revisao > 1 && <span className="detalhe" style={{ fontWeight: 700 }}> · Rev. {p.numero_revisao}</span>}
                   <span className="detalhe" style={{ display: "block" }}>
                     {p.cliente || "Cliente"}{p.local ? ` · ${p.local}` : ""} · atualizada em {new Date(p.atualizado_em).toLocaleDateString("pt-BR")}{p.criado_por ? ` · ${p.criado_por}` : ""}
                   </span>

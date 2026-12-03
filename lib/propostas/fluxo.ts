@@ -76,6 +76,16 @@ export function acoesPossiveis(c: Contexto): AcaoProposta[] {
   return todas.filter((a) => !("erro" in transicao(a, c)));
 }
 
+/** Revisão (seções 9.5 e 9.7): para reprecificar uma proposta que já saiu
+ *  (enviada, respondida ou cancelada), cria-se um rascunho novo com os mesmos
+ *  dados; a anterior fica "substituída". Uma revisão por proposta. */
+export const PODE_REVISAR: SituacaoProposta[] = ["enviada", "aceita", "aceita_parcial", "recusada", "cancelada"];
+export function podeRevisar(p: { situacao: SituacaoProposta; substituida_por?: string | null }): { ok: true } | { erro: string } {
+  if (p.substituida_por || p.situacao === "substituida") return { erro: "Esta proposta já tem uma revisão." };
+  if (!PODE_REVISAR.includes(p.situacao)) return { erro: "Só uma proposta enviada, respondida ou cancelada ganha revisão. Antes do envio, use Voltar para rascunho." };
+  return { ok: true };
+}
+
 /** Validade da proposta: dias a partir do envio (padrão 30). */
 export const VALIDADE_PADRAO = 30;
 export function validarValidadeDias(v: unknown): { dias: number } | { erro: string } {

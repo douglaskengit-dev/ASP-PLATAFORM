@@ -72,4 +72,4 @@ export async function lerLogo(): Promise<Buffer | null> {
 }
 
 /** Nome do arquivo do PDF: "Proposta ASP - <título>.pdf". */
-export const nomeDoPdf = (titulo: string) => `Proposta ASP - ${titulo}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120).trim() + ".pdf";
+export const nomeDoPdf = (titulo: string, revisao?: number | null) => `Proposta ASP - ${titulo}${revisao && revisao > 1 ? ` Rev. ${revisao}` : ""}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120).trim() + ".pdf";
