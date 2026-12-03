@@ -192,7 +192,7 @@ export default function BarraUsuario() {
 
   const abas = [
     { href: hrefDashboard(tipoPerfil), rotulo: "Dashboard" },
-    ...(podeUsarCrm(tipoPerfil) ? [{ href: "/followup", rotulo: "Follow-up" }, { href: "/questionarios", rotulo: "Questionários" }] : []),
+    ...(podeUsarCrm(tipoPerfil) ? [{ href: "/followup", rotulo: "Follow-up" }, { href: "/questionarios", rotulo: "Questionários" }, { href: "/propostas", rotulo: "Propostas" }] : []),
     { href: "/projetos", rotulo: "Projetos" },
     { href: "/arquivos", rotulo: "Arquivos" },
     { href: "/catalogo", rotulo: "Catálogo" },

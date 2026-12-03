@@ -1,0 +1,161 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
+import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
+import { podeUsarCrm } from "@/lib/validacao";
+import {
+  colunasDoResultado, lerParametros, lerQuestionariosRevisados, MSG_MIGRACAO_PROPOSTAS, recalcular, type QuestionarioDaProposta,
+} from "@/lib/propostas/api";
+import { validarAjustes, validarDistancia, validarMargem } from "@/lib/propostas/ajustes";
+import type { Ajustes, Parametros } from "@/lib/propostas/calculo";
+
+export const runtime = "nodejs";
+
+const SEM_ACESSO = { erro: "As propostas são do Comercial, da Gerência e da Administração." };
+const SO_RASCUNHO = { erro: "Só é possível alterar uma proposta em rascunho." };
+
+async function exigirAcesso() {
+  const profile = await getProfileAtual();
+  if (!profile) return { resp: NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 }) };
+  if (!podeUsarCrm(profile.perfil)) return { resp: NextResponse.json(SEM_ACESSO, { status: 403 }) };
+  return { profile };
+}
+
+async function lerProposta(supabase: ReturnType<typeof getSupabaseRouteClient>, id: string) {
+  const { data, error } = await supabase.from("gp_propostas").select("*").eq("id", id).maybeSingle();
+  if (error && faltaMigracaoCrm(error)) return { resp: NextResponse.json({ erro: MSG_MIGRACAO_PROPOSTAS }, { status: 409 }) };
+  if (error) return { resp: NextResponse.json({ erro: error.message }, { status: 500 }) };
+  if (!data) return { resp: NextResponse.json({ erro: "Proposta não encontrada." }, { status: 404 }) };
+  return { p: data as any };
+}
+
+/** Ids dos itens que existem com estes questionários (para limpar ajustes antigos). */
+const idsDosItens = (parametros: Parametros, questionarios: QuestionarioDaProposta[]) =>
+  new Set(recalcular({ parametros, questionarios, distancia_km: null, margem_pct: 25, ajustes: {} }).itens.map((i) => i.id));
+
+/** Proposta completa e o que mudou desde o cálculo (respostas e tabela de preços). */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const a = await exigirAcesso();
+  if (a.resp) return a.resp;
+  const supabase = getSupabaseRouteClient();
+  const l = await lerProposta(supabase, params.id);
+  if (l.resp) return l.resp;
+  const p = l.p;
+  const snap = (p.questionarios || []) as QuestionarioDaProposta[];
+
+  const [{ data: orgao }, { data: autor }, { data: qAtuais }, { data: parAtuais }] = await Promise.all([
+    supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle(),
+    p.atualizado_por ? supabase.from("gp_profiles").select("nome_completo").eq("id", p.atualizado_por).maybeSingle() : Promise.resolve({ data: null }),
+    supabase.from("gp_questionarios").select("id, situacao, revisado_em").in("id", snap.map((q) => q.id)),
+    supabase.from("gp_precificacao_parametros").select("chave, rotulo, valor, unidade"),
+  ]);
+  const porId = new Map((qAtuais || []).map((q: any) => [q.id, q]));
+  const questionariosAlterados = snap.flatMap((q) => {
+    const atual: any = porId.get(q.id);
+    if (!atual) return [{ id: q.id, tipo: q.tipo, motivo: "excluído" }];
+    if (atual.situacao !== "revisado") return [{ id: q.id, tipo: q.tipo, motivo: "revisão reaberta" }];
+    if (atual.revisado_em !== q.revisado_em) return [{ id: q.id, tipo: q.tipo, motivo: "revisado de novo" }];
+    return [];
+  });
+  const usados = (p.parametros || {}) as Parametros;
+  const parametrosAlterados = (parAtuais || []).flatMap((x: any) => {
+    const agora = Number(x.valor);
+    const antes = usados[x.chave];
+    return antes === undefined || antes !== agora ? [{ chave: x.chave, rotulo: x.rotulo, unidade: x.unidade, antes: antes ?? null, agora }] : [];
+  });
+  const rotulos: Record<string, { rotulo: string; unidade: string }> = {};
+  for (const x of (parAtuais || []) as any[]) rotulos[x.chave] = { rotulo: x.rotulo, unidade: x.unidade };
+
+  return NextResponse.json({
+    ok: true,
+    proposta: {
+      id: p.id, titulo: p.titulo, situacao: p.situacao, local: p.local, orgao_id: p.orgao_id, cliente: orgao?.razao_social || null,
+      processo_id: p.processo_id, distancia_km: p.distancia_km == null ? null : Number(p.distancia_km), margem_pct: Number(p.margem_pct),
+      parametros: usados, questionarios: snap, ajustes: p.ajustes || {}, criado_em: p.criado_em, atualizado_em: p.atualizado_em,
+      atualizado_por: (autor as any)?.nome_completo || null,
+    },
+    rotulos, questionariosAlterados, parametrosAlterados,
+  });
+}
+
+/** Salva os ajustes do Comercial e recalcula. Body: { titulo?, local?, distanciaKm, margemPct, ajustes }. */
+export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+  const a = await exigirAcesso();
+  if (a.resp) return a.resp;
+  const supabase = getSupabaseRouteClient();
+  const l = await lerProposta(supabase, params.id);
+  if (l.resp) return l.resp;
+  const p = l.p;
+  if (p.situacao !== "rascunho") return NextResponse.json(SO_RASCUNHO, { status: 409 });
+  const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  const d = validarDistancia(corpo.distanciaKm);
+  if ("erro" in d) return NextResponse.json({ erro: d.erro }, { status: 400 });
+  const m = validarMargem(corpo.margemPct);
+  if ("erro" in m) return NextResponse.json({ erro: m.erro }, { status: 400 });
+  const parametros = p.parametros as Parametros;
+  const questionarios = p.questionarios as QuestionarioDaProposta[];
+  const aj = validarAjustes(corpo.ajustes, idsDosItens(parametros, questionarios));
+  if ("erro" in aj) return NextResponse.json({ erro: aj.erro }, { status: 400 });
+  const titulo = typeof corpo.titulo === "string" && corpo.titulo.trim() ? corpo.titulo.trim().slice(0, 200) : p.titulo;
+  const local = typeof corpo.local === "string" ? corpo.local.trim().slice(0, 200) || null : p.local;
+
+  const base = { parametros, questionarios, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes };
+  const r = recalcular(base);
+  const { error } = await supabase.from("gp_propostas").update({
+    titulo, local, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes, ...colunasDoResultado(r),
+    atualizado_por: a.profile!.id, atualizado_em: new Date().toISOString(),
+  }).eq("id", p.id).eq("situacao", "rascunho");
+  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, totais: r.totais });
+}
+
+/** Body: { acao }:
+ *  · "atualizar_respostas"   lê de novo as respostas revisadas dos questionários.
+ *  · "atualizar_parametros"  usa a tabela de preços atual.
+ *  Os ajustes de itens que deixaram de existir são descartados. */
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const a = await exigirAcesso();
+  if (a.resp) return a.resp;
+  const supabase = getSupabaseRouteClient();
+  const l = await lerProposta(supabase, params.id);
+  if (l.resp) return l.resp;
+  const p = l.p;
+  if (p.situacao !== "rascunho") return NextResponse.json(SO_RASCUNHO, { status: 409 });
+  const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  let parametros = p.parametros as Parametros;
+  let questionarios = p.questionarios as QuestionarioDaProposta[];
+  let local = p.local as string | null;
+  if (corpo.acao === "atualizar_respostas") {
+    const qs = await lerQuestionariosRevisados(supabase, questionarios.map((q) => q.id), p.orgao_id);
+    if ("erro" in qs) return NextResponse.json({ erro: qs.erro }, { status: qs.status });
+    questionarios = qs.questionarios;
+    local = local || qs.local;
+  } else if (corpo.acao === "atualizar_parametros") {
+    const par = await lerParametros(supabase);
+    if ("erro" in par) return NextResponse.json({ erro: par.erro }, { status: 500 });
+    parametros = par.parametros;
+  } else {
+    return NextResponse.json({ erro: "Ação inválida." }, { status: 400 });
+  }
+  const aj = validarAjustes(p.ajustes as Ajustes, idsDosItens(parametros, questionarios));
+  const ajustes = "erro" in aj ? {} : aj.ajustes;
+  const base = { parametros, questionarios, distancia_km: p.distancia_km == null ? null : Number(p.distancia_km), margem_pct: Number(p.margem_pct), ajustes };
+  const r = recalcular(base);
+  const { error } = await supabase.from("gp_propostas").update({
+    parametros, questionarios, local, ajustes, ...colunasDoResultado(r), atualizado_por: a.profile!.id, atualizado_em: new Date().toISOString(),
+  }).eq("id", p.id).eq("situacao", "rascunho");
+  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true });
+}
+
+/** Exclui um rascunho. */
+export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
+  const a = await exigirAcesso();
+  if (a.resp) return a.resp;
+  const supabase = getSupabaseRouteClient();
+  const { data, error } = await supabase.from("gp_propostas").delete().eq("id", params.id).eq("situacao", "rascunho").select("id");
+  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!data?.length) return NextResponse.json({ erro: "Só dá para excluir um rascunho (criado por você, ou sendo administrador)." }, { status: 409 });
+  return NextResponse.json({ ok: true });
+}

@@ -281,3 +281,22 @@ Proposta  = cliente + UM local (cidade/UF) + questionário(s) respondido(s)
 - O tanque de cada OS vem da linha da tabela "Equipamentos" do questionário
   (formato, medidas, material, origem da água).
 
+
+## 11. Implementação do cálculo (03/12/2026)
+
+Motor em `lib/propostas/calculo.ts` (puro, o mesmo no servidor e na tela),
+testes em `npm run teste:proposta`, telas em `/propostas`. Regras adotadas
+onde a especificação deixava em aberto, todas ajustáveis:
+
+| Ponto | Regra no sistema |
+|---|---|
+| Equipe | **Equipe padrão por tipo de serviço** (inspeção, limpeza, pig) em pessoas por função, grupo "Equipe padrão" da Precificação, "a confirmar". O Comercial muda por item. Pig: + técnicos de VDT só no item de inspeção. |
+| Margem de segurança (15%) | Só nos dias calculados por produtividade (costado, sedimentos, metros de duto). Dias padrão de inspeção por equipamento entram como estão. |
+| Horas por dia | O horário do cliente quando for **menor** que o padrão (6 h); horário maior não aumenta o rendimento da bomba. |
+| Itens por questionário | Água: inspeção (visual / batimetria / costado), limpeza e UT de fundo em itens separados. Produto: visual + UT juntos, limpeza de costado. Torre: fase 1 e fase 2 (a fase 2 entra **opcional**, "valor revisado após a batimetria"). Dutos: um item por trecho. Pig: limpeza, dummy e inspeção VDT. |
+| Veículos | 1 veículo a cada 4 pessoas. |
+| Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Aéreo: passagem por pessoa + translado; rodoviária: veículo + combustível de viagem. Refeições nos dias de viagem. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
+| Integração | O maior número de dias entre os questionários; "sim" sem duração = 1 dia, estimado. |
+| Custos por obra | Rádios e relatório no primeiro item obrigatório; banheiro químico, bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. |
+| Ajustes | Dias, equipe, margem do item e custos extras exigem justificativa. Opcional, paralelo, robô e remover não exigem. |
+| Fotografia | A proposta guarda os parâmetros e as respostas revisadas do momento. Se o questionário for revisado de novo ou a tabela mudar, a tela avisa e o Comercial escolhe recalcular. |
