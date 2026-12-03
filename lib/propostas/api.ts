@@ -61,3 +61,15 @@ export function recalcular(p: { parametros: Parametros; questionarios: Questiona
     parametros: p.parametros, questionarios: p.questionarios, distanciaKm: p.distancia_km, margemPct: p.margem_pct, ajustes: p.ajustes,
   });
 }
+
+/** Logotipo do documento (PNG); sem ele o PDF sai com o nome em texto. */
+export async function lerLogo(): Promise<Buffer | null> {
+  try {
+    const { readFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    return await readFile(join(process.cwd(), "public", "assets", "header-logo.png"));
+  } catch { return null; }
+}
+
+/** Nome do arquivo do PDF: "Proposta ASP - <título>.pdf". */
+export const nomeDoPdf = (titulo: string) => `Proposta ASP - ${titulo}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120).trim() + ".pdf";

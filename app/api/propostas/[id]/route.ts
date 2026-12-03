@@ -7,6 +7,7 @@ import {
 } from "@/lib/propostas/api";
 import { validarAjustes, validarDistancia, validarMargem } from "@/lib/propostas/ajustes";
 import { divisorPreco, type Ajustes, type Parametros } from "@/lib/propostas/calculo";
+import { validarValidadeDias } from "@/lib/propostas/fluxo";
 
 export const runtime = "nodejs";
 
@@ -42,12 +43,18 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const p = l.p;
   const snap = (p.questionarios || []) as QuestionarioDaProposta[];
 
-  const [{ data: orgao }, { data: autor }, { data: qAtuais }, { data: parAtuais }] = await Promise.all([
+  const [{ data: orgao }, { data: qAtuais }, { data: parAtuais }, { data: hist }] = await Promise.all([
     supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle(),
-    p.atualizado_por ? supabase.from("gp_profiles").select("nome_completo").eq("id", p.atualizado_por).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("gp_questionarios").select("id, situacao, revisado_em").in("id", snap.map((q) => q.id)),
     supabase.from("gp_precificacao_parametros").select("chave, rotulo, valor, unidade"),
+    // Sem a migração 20261209100000 a tabela não existe: histórico vazio.
+    supabase.from("gp_proposta_historico").select("de, para, motivo, por, em").eq("proposta_id", p.id).order("em", { ascending: false }),
   ]);
+  // Oportunidades abertas do cliente (para registrar o envio no Follow-up).
+  const { data: procs } = await supabase.from("gp_processos").select("id, titulo, resultado").eq("orgao_id", p.orgao_id).order("updated_at", { ascending: false }).limit(30);
+  const idsPessoas = Array.from(new Set([p.atualizado_por, p.aprovacao_pedida_por, p.aprovado_por, p.enviada_por, ...(hist || []).map((h: any) => h.por)].filter(Boolean)));
+  const { data: pessoas } = idsPessoas.length ? await supabase.from("gp_profiles").select("id, nome_completo").in("id", idsPessoas) : { data: [] };
+  const nome = (id: string | null | undefined) => (id && (pessoas || []).find((x: any) => x.id === id)?.nome_completo) || null;
   const porId = new Map((qAtuais || []).map((q: any) => [q.id, q]));
   const questionariosAlterados = snap.flatMap((q) => {
     const atual: any = porId.get(q.id);
@@ -71,13 +78,19 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       id: p.id, titulo: p.titulo, situacao: p.situacao, local: p.local, orgao_id: p.orgao_id, cliente: orgao?.razao_social || null,
       processo_id: p.processo_id, distancia_km: p.distancia_km == null ? null : Number(p.distancia_km), margem_pct: Number(p.margem_pct),
       parametros: usados, questionarios: snap, ajustes: p.ajustes || {}, criado_em: p.criado_em, atualizado_em: p.atualizado_em,
-      atualizado_por: (autor as any)?.nome_completo || null,
+      atualizado_por: nome(p.atualizado_por),
+      validade_dias: p.validade_dias ?? null, condicoes: p.condicoes ?? null,
+      aprovacao_pedida_em: p.aprovacao_pedida_em ?? null, aprovacao_pedida_por: nome(p.aprovacao_pedida_por),
+      aprovado_em: p.aprovado_em ?? null, aprovado_por: nome(p.aprovado_por),
+      enviada_em: p.enviada_em ?? null, enviada_por: nome(p.enviada_por), tem_documento: !!p.documento,
     },
-    rotulos, questionariosAlterados, parametrosAlterados,
+    oportunidades: (procs || []).filter((x: any) => !x.resultado || x.resultado === "aberta").map((x: any) => ({ id: x.id, titulo: x.titulo })),
+    historico: (hist || []).map((h: any) => ({ de: h.de, para: h.para, motivo: h.motivo, por: nome(h.por), em: h.em })),
+    rotulos, questionariosAlterados, parametrosAlterados, perfil: a.profile!.perfil,
   });
 }
 
-/** Salva os ajustes do Comercial e recalcula. Body: { titulo?, local?, distanciaKm, margemPct, ajustes }. */
+/** Salva os ajustes do Comercial e recalcula. Body: { titulo?, local?, distanciaKm, margemPct, ajustes, validadeDias?, condicoes? }. */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const a = await exigirAcesso();
   if (a.resp) return a.resp;
@@ -102,11 +115,21 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     return NextResponse.json({ erro: "Margem alta demais: com os impostos, a comissão e a negociação atuais o preço fica impossível." }, { status: 400 });
   const titulo = typeof corpo.titulo === "string" && corpo.titulo.trim() ? corpo.titulo.trim().slice(0, 200) : p.titulo;
   const local = typeof corpo.local === "string" ? corpo.local.trim().slice(0, 200) || null : p.local;
+  // Validade e condições do documento (só com a migração 20261209100000).
+  const doc: Record<string, unknown> = {};
+  if (p.validade_dias !== undefined) {
+    if (corpo.validadeDias !== undefined) {
+      const vd = validarValidadeDias(corpo.validadeDias);
+      if ("erro" in vd) return NextResponse.json({ erro: vd.erro }, { status: 400 });
+      doc.validade_dias = vd.dias;
+    }
+    if (typeof corpo.condicoes === "string") doc.condicoes = corpo.condicoes.trim().slice(0, 4000) || null;
+  }
 
   const base = { parametros, questionarios, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes };
   const r = recalcular(base);
   const { error } = await supabase.from("gp_propostas").update({
-    titulo, local, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes, ...colunasDoResultado(r),
+    titulo, local, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes, ...doc, ...colunasDoResultado(r),
     atualizado_por: a.profile!.id, atualizado_em: new Date().toISOString(),
   }).eq("id", p.id).eq("situacao", "rascunho");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });

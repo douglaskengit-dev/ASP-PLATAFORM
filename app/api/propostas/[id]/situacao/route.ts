@@ -1,0 +1,181 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { enviarPushParaUsuarios } from "@/lib/push/send";
+import { removerArquivos, uploadArquivo } from "@/lib/processos/arquivos";
+import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
+import { dataIsoValida, hojeBrasil, podeUsarCrm } from "@/lib/validacao";
+import { lerLogo, nomeDoPdf, recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
+import { gerarPdfProposta } from "@/lib/propostas/documento";
+import { ehAcaoProposta, PEDE_MOTIVO, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
+import type { Parametros } from "@/lib/propostas/calculo";
+import { formatarMoeda } from "@/lib/extenso";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MSG_MIGRACAO = "A aprovação e o envio da proposta precisam da migração 20261209100000_asp_propostas_aprovacao no Supabase. Peça ao administrador para rodá-la.";
+const ETAPA_PROPOSTA = 3; // Follow-up: "Proposta"
+
+/** Muda a situação da proposta. Body: { acao, motivo?, envio?: { data, processoId } }.
+ *  processoId: id de uma oportunidade aberta do cliente, "novo" (cria uma) ou
+ *  vazio (sem Follow-up). A mudança é gravada pela chave de serviço depois de
+ *  conferir o perfil (fluxo em lib/propostas/fluxo.ts). */
+export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const profile = await getProfileAtual();
+  if (!profile) return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
+  if (!podeUsarCrm(profile.perfil)) return NextResponse.json({ erro: "As propostas são do Comercial, da Gerência e da Administração." }, { status: 403 });
+  const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!ehAcaoProposta(corpo.acao)) return NextResponse.json({ erro: "Ação inválida." }, { status: 400 });
+  const acao: AcaoProposta = corpo.acao;
+  const motivo = typeof corpo.motivo === "string" ? corpo.motivo.trim().slice(0, 1000) : "";
+  if (PEDE_MOTIVO.includes(acao) && !motivo) return NextResponse.json({ erro: "Informe o motivo." }, { status: 400 });
+
+  const supabase = getSupabaseRouteClient();
+  const { data: p, error } = await supabase.from("gp_propostas").select("*").eq("id", params.id).maybeSingle();
+  if (error && faltaMigracaoCrm(error)) return NextResponse.json({ erro: MSG_MIGRACAO }, { status: 409 });
+  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!p) return NextResponse.json({ erro: "Proposta não encontrada." }, { status: 404 });
+  if (p.validade_dias === undefined) return NextResponse.json({ erro: MSG_MIGRACAO }, { status: 409 });
+
+  const base = {
+    parametros: p.parametros as Parametros, questionarios: p.questionarios as QuestionarioDaProposta[],
+    distancia_km: p.distancia_km == null ? null : Number(p.distancia_km), margem_pct: Number(p.margem_pct), ajustes: p.ajustes || {},
+  };
+  const r = recalcular(base);
+  const t = transicao(acao, { situacao: p.situacao, perfil: profile.perfil, abaixoMinimo: r.totais.abaixoMinimo });
+  if ("erro" in t) return NextResponse.json({ erro: t.erro }, { status: 409 });
+  if (acao !== "cancelar" && r.itens.every((i) => i.removido || i.opcional || i.tipo !== "servico"))
+    return NextResponse.json({ erro: "A proposta não tem nenhum serviço no total." }, { status: 400 });
+
+  const admin = getSupabaseAdmin();
+  const agora = new Date().toISOString();
+  const mud: Record<string, unknown> = { situacao: t.para, atualizado_por: profile.id, atualizado_em: agora };
+  if (acao === "pedir_aprovacao") Object.assign(mud, { aprovacao_pedida_em: agora, aprovacao_pedida_por: profile.id, aprovado_em: null, aprovado_por: null });
+  if (acao === "aprovar") Object.assign(mud, { aprovado_em: agora, aprovado_por: profile.id });
+  if (acao === "devolver" || acao === "reabrir") Object.assign(mud, { aprovado_em: null, aprovado_por: null });
+
+  // Envio: data e oportunidade conferidas antes de mudar a situação.
+  let dataEnvio = hojeBrasil();
+  let processoId: string | null = null;
+  let criarProcesso = false;
+  if (acao === "enviar") {
+    const envio = (corpo.envio && typeof corpo.envio === "object" ? corpo.envio : {}) as Record<string, unknown>;
+    if (typeof envio.data === "string" && envio.data) {
+      if (!dataIsoValida(envio.data) || envio.data > hojeBrasil()) return NextResponse.json({ erro: "Data de envio inválida (não pode ser futura)." }, { status: 400 });
+      dataEnvio = envio.data;
+    }
+    if (envio.processoId === "novo") criarProcesso = true;
+    else if (typeof envio.processoId === "string" && envio.processoId) {
+      const { data: proc } = await supabase.from("gp_processos").select("id, orgao_id, resultado").eq("id", envio.processoId).maybeSingle();
+      if (!proc || proc.orgao_id !== p.orgao_id) return NextResponse.json({ erro: "Oportunidade não encontrada para este cliente." }, { status: 400 });
+      if (proc.resultado && proc.resultado !== "aberta") return NextResponse.json({ erro: "Essa oportunidade já foi encerrada no Follow-up." }, { status: 400 });
+      processoId = proc.id;
+    }
+  }
+
+  // Muda só se ninguém mudou antes (mesma situação lida acima).
+  const { data: feito, error: eUp } = await admin.from("gp_propostas").update(mud).eq("id", p.id).eq("situacao", p.situacao).select("id");
+  if (eUp) return NextResponse.json({ erro: eUp.message }, { status: 500 });
+  if (!feito?.length) return NextResponse.json({ erro: "A proposta mudou enquanto você trabalhava. Atualize a tela." }, { status: 409 });
+
+  let extra: Record<string, unknown> = {};
+  if (acao === "enviar") {
+    const res = await registrarEnvio({ p, r, profileId: profile.id, dataEnvio, processoId, criarProcesso, supabase });
+    if ("erro" in res) {
+      // Volta para aprovada: nada foi enviado.
+      await admin.from("gp_propostas").update({ situacao: "aprovada" }).eq("id", p.id).eq("situacao", "enviada");
+      return NextResponse.json({ erro: res.erro }, { status: 500 });
+    }
+    extra = res;
+  }
+
+  await admin.from("gp_proposta_historico").insert({ proposta_id: p.id, de: p.situacao, para: t.para, motivo: motivo || null, por: profile.id });
+  await avisar(acao, p, profile, motivo).catch(() => undefined);
+  return NextResponse.json({ ok: true, situacao: t.para, ...extra });
+}
+
+async function registrarEnvio(a: {
+  p: any; r: ReturnType<typeof recalcular>; profileId: string; dataEnvio: string; processoId: string | null; criarProcesso: boolean;
+  supabase: ReturnType<typeof getSupabaseRouteClient>;
+}): Promise<{ processoId: string | null; versao: number | null } | { erro: string }> {
+  const { p, r, supabase } = a;
+  const admin = getSupabaseAdmin();
+  const { data: orgao } = await supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle();
+  let pdf: Buffer;
+  try {
+    pdf = await gerarPdfProposta({
+      id: p.id, titulo: p.titulo, cliente: orgao?.razao_social || null, local: p.local, data: a.dataEnvio,
+      validadeDias: p.validade_dias, condicoes: p.condicoes, rascunho: false, resultado: r, logo: await lerLogo(),
+    });
+  } catch (e: any) { return { erro: `Falha ao gerar o PDF: ${e?.message || e}` }; }
+
+  let processoId = a.processoId;
+  if (a.criarProcesso) {
+    const base = { criado_por: a.profileId, etapa: ETAPA_PROPOSTA, documentos: {}, arquivos: {}, titulo: p.titulo, orgao_id: p.orgao_id };
+    let { data, error } = await supabase.from("gp_processos").insert({ ...base, responsavel_id: a.profileId }).select("id").single();
+    if (error) ({ data, error } = await supabase.from("gp_processos").insert(base).select("id").single());
+    if (error || !data) return { erro: `Falha ao criar a oportunidade: ${error?.message || "sem retorno"}` };
+    processoId = data.id;
+  }
+
+  let versao: number | null = null;
+  let versaoId: string | null = null;
+  let caminho = `propostas/${p.id}/enviada-${Date.now()}.pdf`;
+  if (processoId) {
+    const t = r.totais;
+    const obs = `Proposta calculada na plataforma (Ref. ${String(p.id).slice(0, 8).toUpperCase()}).` +
+      (t.precoComOpcionais !== t.preco ? ` Com opcionais: R$ ${formatarMoeda(t.precoComOpcionais)}.` : "");
+    for (let tentativa = 0; tentativa < 3 && !versaoId; tentativa++) {
+      const { data: ultima } = await supabase.from("gp_processo_propostas").select("versao")
+        .eq("processo_id", processoId).order("versao", { ascending: false }).limit(1).maybeSingle();
+      const v = (ultima?.versao || 0) + 1;
+      const { data, error } = await supabase.from("gp_processo_propostas").insert({
+        processo_id: processoId, versao: v, data: a.dataEnvio, valor: t.preco, observacao: obs, criado_por: a.profileId,
+        validade: somarDias(a.dataEnvio, p.validade_dias),
+      }).select("id, versao").single();
+      if (error && (error as any).code === "23505") continue;
+      if (error) return { erro: `Falha ao registrar a versão no Follow-up: ${error.message}` };
+      versao = data.versao; versaoId = data.id;
+    }
+    if (!versaoId) return { erro: "Outra versão foi registrada ao mesmo tempo no Follow-up. Tente de novo." };
+    caminho = `${processoId}/propostas/v${versao}-${Date.now()}.pdf`;
+  }
+
+  try { await uploadArquivo(caminho, pdf, "application/pdf"); }
+  catch (e: any) {
+    if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
+    return { erro: e?.message || "Falha ao salvar o PDF." };
+  }
+  const nome = nomeDoPdf(p.titulo);
+  if (versaoId) {
+    await supabase.from("gp_processo_propostas").update({ arquivo: caminho, arquivo_nome: nome }).eq("id", versaoId);
+    await supabase.from("gp_processos").update({ valor: r.totais.preco, updated_at: new Date().toISOString() }).eq("id", processoId!);
+  }
+  const { error } = await admin.from("gp_propostas").update({
+    enviada_em: a.dataEnvio, enviada_por: a.profileId, processo_id: processoId ?? p.processo_id, processo_versao_id: versaoId, documento: caminho,
+  }).eq("id", p.id);
+  if (error) {
+    await removerArquivos([caminho]);
+    if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
+    return { erro: error.message };
+  }
+  return { processoId, versao };
+}
+
+/** Notificação: pedido de aprovação para a Gerência; resposta para quem pediu. */
+async function avisar(acao: AcaoProposta, p: any, profile: { id: string }, motivo: string) {
+  const link = `/propostas/${p.id}`;
+  const admin = getSupabaseAdmin();
+  if (acao === "pedir_aprovacao") {
+    const { data } = await admin.from("gp_profiles").select("id").in("perfil", ["gerencia", "admin"]).eq("ativo", true);
+    const ids = (data || []).map((x: any) => x.id).filter((id: string) => id !== profile.id);
+    await enviarPushParaUsuarios(ids, { titulo: "Proposta para aprovar", mensagem: `${p.titulo}: margem abaixo do mínimo.`, link, tag: `proposta-${p.id}` });
+  } else if ((acao === "aprovar" || acao === "devolver") && p.aprovacao_pedida_por && p.aprovacao_pedida_por !== profile.id) {
+    await enviarPushParaUsuarios([p.aprovacao_pedida_por], {
+      titulo: acao === "aprovar" ? "Proposta aprovada" : "Proposta devolvida",
+      mensagem: acao === "aprovar" ? p.titulo : `${p.titulo}: ${motivo}`, link, tag: `proposta-${p.id}`,
+    });
+  }
+}
+
