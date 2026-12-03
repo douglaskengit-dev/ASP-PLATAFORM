@@ -407,7 +407,7 @@ function avaliar(wb) {
   return { V, limpar: () => memo.clear() };
 }
 
-test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", () => {
+test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", async () => {
   const XLSX = require("xlsx");
   const { gerarPlanilhaProposta } = require(path.join(RAIZ, "lib/propostas/planilha.ts"));
   const qs = [
@@ -420,8 +420,9 @@ test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", () 
   const ajustes = { [lim.id]: { opcional: true }, [servicos(base)[0].id]: { margem: 31, extras: [{ descricao: "Andaime", valor: 1234.56 }], justificativa: "teste" },
     [servicos(base).find((i) => i.equipamento === "TQ-9").id]: { paralelo: true } };
   const r = proposta(qs, { margemPct: 27, ajustes });
-  const buf = gerarPlanilhaProposta({ titulo: "Teste", cliente: "C", local: "Itu / SP", situacao: "Rascunho", revisao: 2, distanciaKm: 100,
+  const buf = await gerarPlanilhaProposta({ titulo: "Teste", cliente: "C", local: "Itu / SP", situacao: "Rascunho", revisao: 2, distanciaKm: 100,
     geradoEm: "03/12/2026", geradoPor: "G", parametros: P, rotulos: {}, ajustes, resultado: r });
+  if (process.env.SALVAR_PLANILHA) fs.writeFileSync(process.env.SALVAR_PLANILHA, buf);
   const wb = XLSX.read(buf, { type: "buffer", cellFormula: true });
   assert.deepEqual(wb.SheetNames, ["Resumo", "Itens", "Memória", "Tabela de preços"]);
   const ws = wb.Sheets.Resumo;
@@ -429,22 +430,22 @@ test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", () 
   const [lCusto] = rot("Custo"), [lPreco] = rot("Preço"), [lMargem] = rot("Margem (R$)"), [lPct] = rot("Margem (%)"), [lPrazo, lPrazoOpc] = rot("Prazo (dias)");
   const ev = avaliar(wb);
   const t = r.totais;
-  perto(ev.V("Resumo", `F${lCusto}`), t.custo, 0.001);
-  perto(ev.V("Resumo", `F${lPreco}`), t.preco, 0.001);
-  perto(ev.V("Resumo", `F${lMargem}`), t.margem, 0.011);
-  perto(ev.V("Resumo", `F${lPct}`), t.margemPct, 0.001);
-  assert.equal(ev.V("Resumo", `F${lPrazo}`), t.prazoDias);
-  assert.equal(ev.V("Resumo", `F${lPrazoOpc}`), t.prazoComOpcionais);
+  perto(ev.V("Resumo", `B${lCusto}`), t.custo, 0.001);
+  perto(ev.V("Resumo", `B${lPreco}`), t.preco, 0.001);
+  perto(ev.V("Resumo", `B${lMargem}`), t.margem, 0.011);
+  perto(ev.V("Resumo", `B${lPct}`), t.margemPct, 0.001);
+  assert.equal(ev.V("Resumo", `B${lPrazo}`), t.prazoDias);
+  assert.equal(ev.V("Resumo", `B${lPrazoOpc}`), t.prazoComOpcionais);
   const [lCustoOpc] = rot("Custo").slice(1), [lPrecoOpc] = rot("Preço").slice(1);
-  perto(ev.V("Resumo", `F${lPrecoOpc}`), t.precoComOpcionais, 0.001);
-  perto(ev.V("Resumo", `F${lCustoOpc}`), t.custoComOpcionais, 0.001);
+  perto(ev.V("Resumo", `B${lPrecoOpc}`), t.precoComOpcionais, 0.001);
+  perto(ev.V("Resumo", `B${lCustoOpc}`), t.custoComOpcionais, 0.001);
   // Valores gravados = calculados pelas fórmulas.
   for (const a of Object.keys(wb.Sheets.Itens)) { const c = wb.Sheets.Itens[a]; if (c.f) perto(ev.V("Itens", a), c.v, 0.001); }
   // Simulação: impostos 25% → preço igual ao do motor com 25%.
   ws.B7.v = 25; ev.limpar();
   const r25 = calcularProposta({ parametros: { ...P, pct_impostos: 25 }, questionarios: qs, distanciaKm: 100, margemPct: 27, ajustes });
-  perto(ev.V("Resumo", `F${lPreco}`), r25.totais.preco, 0.001);
-  perto(ev.V("Resumo", `F${lMargem}`), r25.totais.margem, 0.011);
+  perto(ev.V("Resumo", `B${lPreco}`), r25.totais.preco, 0.001);
+  perto(ev.V("Resumo", `B${lMargem}`), r25.totais.margem, 0.011);
 });
 
 test("planilha consolidada: uma linha por proposta, totais em fórmula ligados a cada cálculo", async () => {
@@ -459,13 +460,15 @@ test("planilha consolidada: uma linha por proposta, totais em fórmula ligados a
     { ...base, titulo: "Limpeza", situacao: "Aceita", revisao: 1, resultado: r1, enviadaEm: "05/11/2026", valorAceito: 1000 },
     { ...base, titulo: "Costado", situacao: "Enviada", revisao: 2, resultado: r2, enviadaEm: "20/11/2026", valorAceito: null },
   ] };
-  const wb = XLSX.read(gerarPlanilhaConsolidada(dados), { type: "buffer", cellFormula: true });
+  const bufC = await gerarPlanilhaConsolidada(dados);
+  if (process.env.SALVAR_PLANILHA_CONSOLIDADA) fs.writeFileSync(process.env.SALVAR_PLANILHA_CONSOLIDADA, bufC);
+  const wb = XLSX.read(bufC, { type: "buffer", cellFormula: true });
   assert.equal(wb.SheetNames[0], "Propostas");
   assert.deepEqual(wb.SheetNames.slice(1, 5), ["P01_Resumo", "P01_Itens", "P01_Memoria", "P01_Precos"]);
   assert.equal(wb.SheetNames.length, 9);
   const ws = wb.Sheets.Propostas;
   const ev = avaliar(wb);
-  const linha = Object.keys(ws).filter((a) => a.startsWith("A") && ws[a].v === "Total").map((a) => +a.slice(1))[0];
+  const linha = Object.keys(ws).filter((a) => a.startsWith("B") && ws[a].v === "Total").map((a) => +a.slice(1))[0];
   perto(ev.V("Propostas", "G6"), r1.totais.custo, 0.001);
   perto(ev.V("Propostas", "M7"), r2.totais.preco, 0.001);
   perto(ev.V("Propostas", "L7"), r2.totais.margemPct, 0.011);
