@@ -92,7 +92,7 @@ export async function GET(req: NextRequest) {
   const dados = { titulo, filtro, geradoEm, geradoPor, propostas };
   const nome = `Cálculo ASP - ${titulo}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120).trim();
   try {
-    if (formato === "planilha") return respostaArquivo(gerarPlanilhaConsolidada(dados), `${nome}.xlsx`, XLSX_MIME);
+    if (formato === "planilha") return respostaArquivo(await gerarPlanilhaConsolidada(dados), `${nome}.xlsx`, XLSX_MIME);
     return respostaArquivo(await gerarRelatorioConsolidado({ ...dados, logo: await lerLogo() }), `${nome}.pdf`, "application/pdf");
   } catch (e: any) {
     return NextResponse.json({ erro: `Falha ao gerar o arquivo: ${e?.message || e}` }, { status: 500 });
