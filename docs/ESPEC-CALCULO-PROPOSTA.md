@@ -300,3 +300,27 @@ onde a especificação deixava em aberto, todas ajustáveis:
 | Custos por obra | Rádios e relatório no primeiro item obrigatório; banheiro químico, bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. |
 | Ajustes | Dias, equipe, margem do item e custos extras exigem justificativa. Opcional, paralelo, robô e remover não exigem. |
 | Fotografia | A proposta guarda os parâmetros e as respostas revisadas do momento. Se o questionário for revisado de novo ou a tabela mudar, a tela avisa e o Comercial escolhe recalcular. |
+
+## 12. Aprovação, documento e envio (03/12/2026)
+
+Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
+`/api/propostas/[id]/situacao` e `/api/propostas/[id]/documento`, migração
+`20261209100000_asp_propostas_aprovacao`.
+
+| Situação | Quem | Ação → nova situação |
+|---|---|---|
+| Rascunho, margem ≥ mínimo | Comercial, Gerência, Admin | Aprovar → aprovada |
+| Rascunho, margem < mínimo | Comercial | Enviar para aprovação → em aprovação (aviso à Gerência) |
+| Rascunho, margem < mínimo | Gerência, Admin | Aprovar → aprovada |
+| Em aprovação | Gerência, Admin | Aprovar → aprovada · Devolver (motivo) → rascunho |
+| Em aprovação ou aprovada | todos | Voltar para rascunho (desfaz a aprovação) |
+| Aprovada | todos | Registrar envio → enviada (versão no Follow-up com valor, validade e PDF) |
+| Até enviada | todos | Cancelar (motivo) → cancelada |
+
+- A mudança de situação é gravada pelo servidor com a chave de serviço, depois
+  de conferir o perfil; pelo acesso de usuário a proposta só muda em rascunho.
+- Documento (PDF): preço por item, total, opcionais à parte com "Total com
+  opcionais", prazo, validade (dias, padrão 30) e condições (texto livre). Não
+  mostra custo, margem nem memória. Itens removidos e itens fixos de valor
+  zero ficam de fora. Antes da aprovação sai marcado "RASCUNHO".
+- Ainda não: resposta do cliente item a item (9.7) e "Fechar ganho" com as OSs (9.8).

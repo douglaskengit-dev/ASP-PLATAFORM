@@ -21,7 +21,7 @@ for (const ext of [".ts", ".tsx"]) {
   require.extensions[ext] = (mod, arquivo) => {
     const { outputText } = ts.transpileModule(fs.readFileSync(arquivo, "utf8"), {
       fileName: arquivo,
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX },
     });
     mod._compile(outputText, arquivo);
   };
@@ -242,4 +242,56 @@ test("textoDoValor mostra complementos (detalhe e outro)", () => {
   assert.equal(textoDoValor(QUESTIONARIOS.agua, "seg_integracao__detalhe", "3"), "3 dias");
   assert.equal(textoDoValor(QUESTIONARIOS.agua, "origem_agua__outro", "Represa"), "Represa");
   assert.equal(textoDoValor(QUESTIONARIOS.agua, "seg_hora_inicio", "7,5"), "07:30");
+});
+
+// ── Fluxo: aprovação e envio ─────────────────────────────────────────────────
+const fluxo = require(path.join(RAIZ, "lib/propostas/fluxo.ts"));
+
+test("margem ok: o Comercial aprova direto; abaixo do mínimo vai para a Gerência", () => {
+  const ok = { situacao: "rascunho", perfil: "comercial", abaixoMinimo: false };
+  assert.deepEqual(fluxo.transicao("aprovar", ok), { para: "aprovada" });
+  assert.ok("erro" in fluxo.transicao("pedir_aprovacao", ok));
+  const baixa = { ...ok, abaixoMinimo: true };
+  assert.ok("erro" in fluxo.transicao("aprovar", baixa));
+  assert.deepEqual(fluxo.transicao("pedir_aprovacao", baixa), { para: "em_aprovacao" });
+  assert.deepEqual(fluxo.transicao("aprovar", { ...baixa, perfil: "gerencia" }), { para: "aprovada" });
+});
+
+test("em aprovação: só Gerência/Admin aprova ou devolve; quem pediu pode retirar", () => {
+  const c = { situacao: "em_aprovacao", perfil: "comercial", abaixoMinimo: true };
+  assert.ok("erro" in fluxo.transicao("aprovar", c));
+  assert.ok("erro" in fluxo.transicao("devolver", c));
+  assert.deepEqual(fluxo.transicao("reabrir", c), { para: "rascunho" });
+  assert.deepEqual(fluxo.transicao("devolver", { ...c, perfil: "admin" }), { para: "rascunho" });
+  assert.deepEqual(fluxo.acoesPossiveis({ ...c, perfil: "gerencia" }).sort(), ["aprovar", "cancelar", "devolver", "reabrir"]);
+});
+
+test("envio só de aprovada; encerrada não muda; validade e datas", () => {
+  assert.ok("erro" in fluxo.transicao("enviar", { situacao: "rascunho", perfil: "admin", abaixoMinimo: false }));
+  assert.deepEqual(fluxo.transicao("enviar", { situacao: "aprovada", perfil: "comercial", abaixoMinimo: true }), { para: "enviada" });
+  assert.deepEqual(fluxo.acoesPossiveis({ situacao: "cancelada", perfil: "admin", abaixoMinimo: false }), []);
+  assert.deepEqual(fluxo.validarValidadeDias(""), { dias: 30 });
+  assert.ok("erro" in fluxo.validarValidadeDias("0"));
+  assert.ok("erro" in fluxo.validarValidadeDias("2,5"));
+  assert.equal(fluxo.somarDias("2026-12-20", 30), "2027-01-19");
+});
+
+test("documento: sem removidos, opcionais à parte", () => {
+  const { itensDoDocumento } = require(path.join(RAIZ, "lib/propostas/documento.tsx"));
+  const r = { itens: [{ id: "a", removido: false, opcional: false }, { id: "b", removido: true, opcional: false }, { id: "c", removido: false, opcional: true }] };
+  const d = itensDoDocumento(r);
+  assert.deepEqual(d.principais.map((i) => i.id), ["a"]);
+  assert.deepEqual(d.opcionais.map((i) => i.id), ["c"]);
+});
+
+test("documento: gera o PDF", async () => {
+  const { gerarPdfProposta } = require(path.join(RAIZ, "lib/propostas/documento.tsx"));
+  const r = proposta([{ id: "a", tipo: "agua", respostas: { servicos: ["inspecao_visual", "limpeza"], equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "18", altura: "8", sedimentos: "20" }] } }]);
+  const pdf = await gerarPdfProposta({
+    id: "12345678-aaaa", titulo: "Limpeza do TQ-01", cliente: "Cliente Teste", local: "Itu / SP", data: "2026-12-03", validadeDias: 30,
+    condicoes: "Pagamento em 30 dias.\nÁgua e energia fornecidas pelo cliente.", rascunho: true, resultado: r,
+    logo: fs.readFileSync(path.join(RAIZ, "public/assets/header-logo.png")),
+  });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  if (process.env.SALVAR_PDF) fs.writeFileSync(process.env.SALVAR_PDF, pdf);
 });

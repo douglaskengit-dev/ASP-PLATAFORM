@@ -17,12 +17,18 @@ import {
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
 import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas/situacao";
+import { acoesPossiveis, aprovaProposta, PEDE_MOTIVO, ROTULO_ACAO, VALIDADE_PADRAO, type AcaoProposta } from "@/lib/propostas/fluxo";
 
 interface Proposta {
   id: string; titulo: string; situacao: SituacaoProposta; local: string | null; cliente: string | null;
   distancia_km: number | null; margem_pct: number; parametros: Parametros; questionarios: QuestionarioDaProposta[];
-  ajustes: Ajustes; atualizado_em: string; atualizado_por: string | null;
+  ajustes: Ajustes; atualizado_em: string; atualizado_por: string | null; processo_id: string | null;
+  validade_dias: number | null; condicoes: string | null;
+  aprovacao_pedida_em: string | null; aprovacao_pedida_por: string | null; aprovado_em: string | null; aprovado_por: string | null;
+  enviada_em: string | null; enviada_por: string | null; tem_documento: boolean;
 }
+interface Historico { de: string; para: string; motivo: string | null; por: string | null; em: string }
+interface Oportunidade { id: string; titulo: string }
 interface Alterado { id: string; tipo: keyof typeof QUESTIONARIOS; motivo: string }
 interface ParAlterado { chave: string; rotulo: string; unidade: string; antes: number | null; agora: number }
 
@@ -45,6 +51,11 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [validade, setValidade] = useState("");
+  const [condicoes, setCondicoes] = useState("");
+  const [historico, setHistorico] = useState<Historico[]>([]);
+  const [oportunidades, setOportunidades] = useState<Oportunidade[]>([]);
+  const [perfil, setPerfil] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/propostas/${params.id}`, { cache: "no-store" });
@@ -54,6 +65,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setP(x); setAlterados(d.questionariosAlterados || []); setParAlterados(d.parametrosAlterados || []);
     setTitulo(x.titulo); setLocal(x.local || ""); setDistancia(campo(x.distancia_km)); setMargem(campo(x.margem_pct));
     setAjustes(x.ajustes || {}); setSujo(false);
+    setValidade(String(x.validade_dias ?? VALIDADE_PADRAO)); setCondicoes(x.condicoes || "");
+    setHistorico(d.historico || []); setOportunidades(d.oportunidades || []); setPerfil(d.perfil || null);
   }, [params.id]);
   useEffect(() => { carregar(); }, [carregar]);
   useEffect(() => {
@@ -108,7 +121,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     try {
       const r = await fetch(`/api/propostas/${p.id}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titulo, local, distanciaKm: km, margemPct: margemNum, ajustes: v.ajustes }),
+        body: JSON.stringify({ titulo, local, distanciaKm: km, margemPct: margemNum, ajustes: v.ajustes, validadeDias: validade, condicoes }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErro(d.erro || "Falha ao salvar."); return; }
@@ -154,7 +167,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         {" · "}{p.questionarios.map((q) => QUESTIONARIOS[q.tipo]?.titulo || q.tipo).join(", ")}
         {" · "}atualizada em {new Date(p.atualizado_em).toLocaleString("pt-BR")}{p.atualizado_por ? ` por ${p.atualizado_por}` : ""}
       </p>
-      {!editavel && <p className="card" style={{ padding: "10px 16px", borderLeft: "4px solid var(--primaria)", margin: "0 0 12px" }}>Somente leitura: a proposta não está mais em rascunho.</p>}
+      <PainelSituacao p={p} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades}
+        onFeito={async (m) => { setOk(m); setErro(null); await carregar(); }} onErro={setErro} />
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
 
@@ -192,11 +206,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{t.prazoDias} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${t.prazoComOpcionais} com opcionais)` : ""}</div></div>
           <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.abaixoMinimo ? "var(--perigo)" : "var(--sucesso)" }}>{t.abaixoMinimo ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
         </div>
-        <table style={{ marginTop: 12, borderCollapse: "collapse", fontSize: 14 }}>
-          <caption className="detalhe" style={{ textAlign: "left", paddingBottom: 4 }}>Composição do preço</caption>
-          <thead>
-            <tr className="detalhe" style={{ textAlign: "left" }}><th style={{ fontWeight: 600 }}>Parte</th><th style={{ textAlign: "right", padding: "0 12px", fontWeight: 600 }}>Valor</th><th style={{ textAlign: "right", fontWeight: 600 }}>% do preço</th></tr>
-          </thead>
+        <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="composicao">Composição do preço</p>
+        <table aria-labelledby="composicao" style={{ borderCollapse: "collapse", fontSize: 14 }}>
           <tbody>
             {([["Custo operacional", t.custo], ["Impostos", t.impostos], ["Comissão", t.comissao], ["Negociação", t.negociacao], ["Margem", t.margem]] as [string, number][]).map(([r, v]) => (
               <tr key={r}><td style={{ padding: "2px 16px 2px 0" }}>{r}</td><td style={{ textAlign: "right", padding: "2px 12px" }}>{R$(v)}</td>
@@ -226,6 +237,23 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         </label>
       </div>
 
+      {/* Documento para o cliente */}
+      <div className="card" style={{ display: "grid", gridTemplateColumns: "minmax(140px, 180px) 1fr", gap: 14, alignItems: "start" }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span className="detalhe">Validade da proposta (dias)</span>
+          <input value={validade} disabled={!editavel} inputMode="numeric" onChange={(e) => { setValidade(e.target.value); setSujo(true); }} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span className="detalhe">Condições no documento (pagamento, o que o cliente fornece, exclusões…) · opcional</span>
+          <textarea value={condicoes} disabled={!editavel} rows={3} maxLength={4000} onChange={(e) => { setCondicoes(e.target.value); setSujo(true); }} />
+        </label>
+        <p className="detalhe" style={{ gridColumn: "1 / -1", margin: 0 }}>
+          O documento mostra o preço por item, o total e o total com opcionais, prazo, validade e condições; não mostra custo nem margem.{" "}
+          <a href={`/api/propostas/${p.id}/documento`}>{p.tem_documento ? "Baixar o PDF enviado" : p.situacao === "aprovada" ? "Baixar o PDF" : "Pré-visualizar o PDF"}</a>
+          {sujo && " (salve antes para ver as mudanças)"}
+        </p>
+      </div>
+
       {/* Itens */}
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
@@ -247,6 +275,20 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
 
       {editavel && (
         <p style={{ marginTop: 24, textAlign: "right" }}><button type="button" className="btn-sec btn-perigo" disabled={ocupado} onClick={excluir}>Excluir rascunho</button></p>
+      )}
+
+      {historico.length > 0 && (
+        <div className="card">
+          <h2 style={{ fontSize: 15, margin: "0 0 8px" }}>Histórico</h2>
+          <ul style={{ margin: 0, paddingLeft: 18 }}>
+            {historico.map((h, k) => (
+              <li key={k} className="detalhe" style={{ marginBottom: 4 }}>
+                {new Date(h.em).toLocaleString("pt-BR")} · {ROTULO_SITUACAO_PROPOSTA[h.para as SituacaoProposta] || h.para}
+                {h.por ? ` · ${h.por}` : ""}{h.motivo ? <> · <em>{h.motivo}</em></> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {editavel && sujo && (
@@ -414,6 +456,106 @@ function Extras({ extras, onMudar }: { extras: { descricao: string; valor: numbe
         <button type="button" className="btn-doc" disabled={!desc.trim() || v == null || Number.isNaN(v)}
           onClick={() => { onMudar([...extras, { descricao: desc.trim(), valor: v as number }]); setDesc(""); setValor(""); }}>Incluir</button>
       </div>
+    </div>
+  );
+}
+
+/** Situação da proposta e as ações possíveis (aprovação e envio). */
+function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito, onErro }: {
+  p: Proposta; perfil: string | null; abaixoMinimo: boolean; sujo: boolean; oportunidades: Oportunidade[];
+  onFeito: (msg: string) => void | Promise<void>; onErro: (e: string | null) => void;
+}) {
+  const [aberta, setAberta] = useState<AcaoProposta | null>(null);
+  const [motivo, setMotivo] = useState("");
+  const [dataEnvio, setDataEnvio] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
+  const [processo, setProcesso] = useState<string>(p.processo_id || (oportunidades[0]?.id ?? "novo"));
+  const [ocupado, setOcupado] = useState(false);
+  const acoes = acoesPossiveis({ situacao: p.situacao, perfil, abaixoMinimo });
+  const dataBr = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR") : "");
+
+  async function executar(acao: AcaoProposta) {
+    setOcupado(true); onErro(null);
+    try {
+      const r = await fetch(`/api/propostas/${p.id}/situacao`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acao, motivo, envio: acao === "enviar" ? { data: dataEnvio, processoId: processo === "nenhuma" ? null : processo } : undefined }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { onErro(d.erro || "Falha."); return; }
+      setAberta(null); setMotivo("");
+      const msg: Record<AcaoProposta, string> = {
+        pedir_aprovacao: "Enviada para a aprovação da Gerência.", aprovar: "Proposta aprovada.", devolver: "Proposta devolvida ao Comercial.",
+        reabrir: "A proposta voltou para rascunho.", cancelar: "Proposta cancelada.",
+        enviar: d.versao ? `Envio registrado: versão ${d.versao} no Follow-up, com o PDF.` : "Envio registrado.",
+      };
+      await onFeito(msg[acao]);
+    } finally { setOcupado(false); }
+  }
+
+  // Texto da situação atual.
+  let texto: React.ReactNode = null;
+  if (p.situacao === "rascunho") texto = abaixoMinimo
+    ? (aprovaProposta(perfil) ? "Margem abaixo do mínimo: como Gerência, você pode aprovar direto." : "Margem abaixo do mínimo: a proposta precisa da aprovação da Gerência.")
+    : "Margem no mínimo ou acima: aprove para liberar o envio ao cliente.";
+  if (p.situacao === "em_aprovacao") texto = <>Aguardando a Gerência{p.aprovacao_pedida_por ? ` (pedido de ${p.aprovacao_pedida_por} em ${dataBr(p.aprovacao_pedida_em)})` : ""}. A proposta fica só para leitura.</>;
+  if (p.situacao === "aprovada") texto = <>Aprovada{p.aprovado_por ? ` por ${p.aprovado_por} em ${dataBr(p.aprovado_em)}` : ""}. Baixe o PDF, envie ao cliente e registre o envio.</>;
+  if (p.situacao === "enviada") texto = <>Enviada ao cliente em {p.enviada_em?.split("-").reverse().join("/")}{p.enviada_por ? ` por ${p.enviada_por}` : ""}.{" "}
+    {p.processo_id && <Link href={`/followup?processo=${p.processo_id}`}>Ver no Follow-up</Link>}</>;
+  if (p.situacao === "cancelada") texto = "Proposta cancelada.";
+
+  const principal: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "enviar"];
+  return (
+    <div className="card" style={{ padding: "12px 18px", borderLeft: `4px solid ${p.situacao === "em_aprovacao" ? "var(--pendente)" : p.situacao === "rascunho" ? "var(--borda)" : "var(--primaria)"}` }}>
+      <p style={{ margin: 0 }}>{texto}</p>
+      {acoes.length > 0 && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
+          {acoes.map((a) => (
+            <button key={a} type="button" disabled={ocupado || (sujo && a !== "cancelar")}
+              className={principal.includes(a) ? "btn-azul" : a === "cancelar" ? "btn-sec btn-perigo" : "btn-doc"}
+              aria-expanded={aberta === a} onClick={() => { setAberta(aberta === a ? null : a); setMotivo(""); }}>
+              {ROTULO_ACAO[a]}
+            </button>
+          ))}
+          {sujo && <span className="detalhe">Salve as alterações antes.</span>}
+        </div>
+      )}
+      {aberta && (
+        <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8, maxWidth: 560 }}>
+          {aberta === "enviar" && (
+            <>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="detalhe">Data do envio ao cliente</span>
+                <input type="date" value={dataEnvio} onChange={(e) => setDataEnvio(e.target.value)} style={{ maxWidth: 200 }} />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="detalhe">Oportunidade no Follow-up (recebe uma nova versão da proposta com o PDF e o valor)</span>
+                <select value={processo} onChange={(e) => setProcesso(e.target.value)}>
+                  {oportunidades.map((o) => <option key={o.id} value={o.id}>{o.titulo}</option>)}
+                  <option value="novo">Criar uma oportunidade nova</option>
+                  <option value="nenhuma">Não registrar no Follow-up</option>
+                </select>
+              </label>
+              <p className="detalhe" style={{ margin: 0 }}>Envie o PDF ao cliente pelo seu e-mail; aqui fica registrado o envio. Depois disso a proposta não muda mais: para outro valor, faça uma nova proposta.</p>
+            </>
+          )}
+          {aberta !== "enviar" && aberta !== "aprovar" && aberta !== "reabrir" && (
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">{PEDE_MOTIVO.includes(aberta) ? "Motivo (obrigatório)" : "Observação para a Gerência (opcional)"}</span>
+              <textarea rows={2} maxLength={1000} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+            </label>
+          )}
+          {(aberta === "aprovar" || aberta === "reabrir") && (
+            <p className="detalhe" style={{ margin: 0 }}>
+              {aberta === "aprovar" ? "Depois de aprovada, a proposta fica só para leitura até ser enviada (ou voltar para rascunho)." : "A aprovação é desfeita: depois de mudar, a proposta precisa ser aprovada de novo."}
+            </p>
+          )}
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className={aberta === "cancelar" ? "btn-perigo" : "btn-azul"} disabled={ocupado || (PEDE_MOTIVO.includes(aberta) && !motivo.trim())}
+              onClick={() => executar(aberta)}>{ocupado ? "Aguarde…" : `Confirmar: ${ROTULO_ACAO[aberta].toLowerCase()}`}</button>
+            <button type="button" className="btn-doc" disabled={ocupado} onClick={() => setAberta(null)}>Voltar</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
