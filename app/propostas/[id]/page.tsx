@@ -259,6 +259,16 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         </p>
       </div>
 
+      {/* Exportação do cálculo interno (Gerência e Administração) */}
+      {aprovaProposta(perfil) && (
+        <div className="card" style={{ padding: "12px 18px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <strong>Cálculo interno</strong>
+          <span className="detalhe" style={{ flex: "1 1 260px" }}>Custos, impostos, comissão, negociação e margem de cada item, com a memória de cálculo. Uso interno: não enviar ao cliente.{sujo ? " Salve antes para exportar as mudanças." : ""}</span>
+          <a className="btn-doc" href={`/api/propostas/${p.id}/exportar?formato=planilha`}>Planilha (Excel, com fórmulas)</a>
+          <a className="btn-doc" href={`/api/propostas/${p.id}/exportar?formato=relatorio`}>Relatório (PDF)</a>
+        </div>
+      )}
+
       {/* Itens */}
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>

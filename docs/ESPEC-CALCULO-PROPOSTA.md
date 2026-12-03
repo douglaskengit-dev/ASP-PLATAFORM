@@ -361,3 +361,16 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   (recalcular, aprovar, enviar: nova versão no Follow-up). O PDF e o nome do
   arquivo mostram "Rev. N". Excluir a revisão ainda em rascunho devolve a
   anterior à situação de antes.
+- Exportação do cálculo interno (Gerência e Administração), rota
+  `GET /api/propostas/[id]/exportar?formato=planilha|relatorio`, sem migração:
+  - **Planilha (Excel)** (`lib/propostas/planilha.ts`), com as contas em
+    fórmulas: Resumo (percentuais editáveis, itens, totais, margem conferida
+    com a mínima e prazo), Itens (custos linha a linha: total =
+    ROUND(qtd × unitário; 2), custo = SUM, preço = ROUND(custo ÷ (1 − (impostos +
+    comissão + negociação + margem) ÷ 100); 2)), Memória (memória, avisos,
+    justificativas dos ajustes) e Tabela de preços. As fórmulas dão os mesmos
+    valores do sistema (teste recalcula a planilha pelas fórmulas, inclusive
+    mudando um percentual).
+  - **Relatório (PDF)** (`lib/propostas/relatorio.tsx`): composição do preço,
+    itens, detalhe por item (equipe, custos, memória, avisos, ajustes) e a
+    tabela de preços usada, marcado "relatório interno — não enviar ao cliente".
