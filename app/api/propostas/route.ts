@@ -14,21 +14,25 @@ export async function GET(req: NextRequest) {
   if (!profile) return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
   if (!podeUsarCrm(profile.perfil)) return NextResponse.json(SEM_ACESSO, { status: 403 });
   const supabase = getSupabaseRouteClient();
-  let q = supabase.from("gp_propostas")
-    .select("id, titulo, situacao, local, orgao_id, preco_total, margem_total_pct, prazo_dias, estimada, criado_em, atualizado_em, orgao:gp_orgaos(razao_social), autor:gp_profiles!gp_propostas_criado_por_fkey(nome_completo)")
-    .order("atualizado_em", { ascending: false }).limit(300);
+  const COLS = "id, titulo, situacao, local, orgao_id, preco_total, margem_total_pct, prazo_dias, estimada, criado_em, atualizado_em, orgao:gp_orgaos(razao_social), autor:gp_profiles!gp_propostas_criado_por_fkey(nome_completo)";
   const orgao = req.nextUrl.searchParams.get("orgao");
-  if (orgao) q = q.eq("orgao_id", orgao);
-  const { data, error } = await q;
+  const ler = (cols: string) => {
+    let q = supabase.from("gp_propostas").select(cols).order("atualizado_em", { ascending: false }).limit(300);
+    if (orgao) q = q.eq("orgao_id", orgao);
+    return q;
+  };
+  // numero_revisao só existe com a migração 20261211100000: sem ela, lê sem a coluna.
+  let { data, error } = await ler(`${COLS}, numero_revisao`);
+  if (error && /numero_revisao/.test(error.message)) ({ data, error } = await ler(COLS));
   if (error && faltaMigracaoCrm(error)) return NextResponse.json({ ok: true, propostas: [], aviso: MSG_MIGRACAO_PROPOSTAS });
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   return NextResponse.json({
     ok: true,
-    propostas: (data || []).map((x: any) => ({
+    propostas: ((data || []) as any[]).map((x: any) => ({
       id: x.id, titulo: x.titulo, situacao: x.situacao, local: x.local, orgao_id: x.orgao_id, cliente: x.orgao?.razao_social || null,
       preco_total: x.preco_total == null ? null : Number(x.preco_total), margem_total_pct: x.margem_total_pct == null ? null : Number(x.margem_total_pct),
       prazo_dias: x.prazo_dias == null ? null : Number(x.prazo_dias), estimada: !!x.estimada,
-      criado_em: x.criado_em, atualizado_em: x.atualizado_em, criado_por: x.autor?.nome_completo || null,
+      criado_em: x.criado_em, atualizado_em: x.atualizado_em, criado_por: x.autor?.nome_completo || null, numero_revisao: x.numero_revisao ?? 1,
     })),
   });
 }

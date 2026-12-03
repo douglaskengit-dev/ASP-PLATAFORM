@@ -350,3 +350,14 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   - uma data de inspeção e uma equipe para todas as OSs.
   Cada OS pode ser desmarcada (sai da sequência). Sem proposta aceita, ou com
   "Criar uma OS à mão", fica como antes: uma OS digitada.
+- Revisão (9.5 e 9.7), migração `20261211100000_asp_propostas_revisao`, rota
+  `POST /api/propostas/[id]/revisao` (motivo obrigatório; regra `podeRevisar`
+  em `lib/propostas/fluxo.ts`). Uma proposta enviada, aceita (toda ou em
+  parte), recusada ou cancelada ganha **Nova revisão**: um rascunho Rev. N+1
+  com os mesmos questionários (como foram usados), tabela de preços,
+  distância, margem, ajustes, validade e condições, ligado à mesma
+  oportunidade. A anterior fica **substituída** (só leitura, com link para a
+  revisão); uma revisão por proposta. A revisão segue o fluxo normal
+  (recalcular, aprovar, enviar: nova versão no Follow-up). O PDF e o nome do
+  arquivo mostram "Rev. N". Excluir a revisão ainda em rascunho devolve a
+  anterior à situação de antes.

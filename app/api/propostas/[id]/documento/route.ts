@@ -21,7 +21,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!p) return NextResponse.json({ erro: "Proposta não encontrada." }, { status: 404 });
 
   if (p.documento) {
-    try { return respostaArquivo(await baixarArquivo(p.documento), nomeDoPdf(p.titulo), "application/pdf"); }
+    try { return respostaArquivo(await baixarArquivo(p.documento), nomeDoPdf(p.titulo, p.numero_revisao), "application/pdf"); }
     catch { /* arquivo sumiu: gera de novo abaixo */ }
   }
   const { data: orgao } = await supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle();
@@ -32,10 +32,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   try {
     const pdf = await gerarPdfProposta({
       id: p.id, titulo: p.titulo, cliente: orgao?.razao_social || null, local: p.local, data: p.enviada_em || hojeBrasil(),
-      validadeDias: p.validade_dias ?? 30, condicoes: p.condicoes ?? null,
+      validadeDias: p.validade_dias ?? 30, condicoes: p.condicoes ?? null, revisao: p.numero_revisao ?? 1,
       rascunho: !["aprovada", "enviada", "aceita", "aceita_parcial"].includes(p.situacao), resultado: r, logo: await lerLogo(),
     });
-    return respostaArquivo(pdf, nomeDoPdf(p.titulo), "application/pdf");
+    return respostaArquivo(pdf, nomeDoPdf(p.titulo, p.numero_revisao), "application/pdf");
   } catch (e: any) {
     return NextResponse.json({ erro: `Falha ao gerar o PDF: ${e?.message || e}` }, { status: 500 });
   }

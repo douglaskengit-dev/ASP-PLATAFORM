@@ -159,7 +159,7 @@ async function registrarEnvio(a: {
   try {
     pdf = await gerarPdfProposta({
       id: p.id, titulo: p.titulo, cliente: orgao?.razao_social || null, local: p.local, data: a.dataEnvio,
-      validadeDias: p.validade_dias, condicoes: p.condicoes, rascunho: false, resultado: r, logo: await lerLogo(),
+      validadeDias: p.validade_dias, condicoes: p.condicoes, revisao: p.numero_revisao ?? 1, rascunho: false, resultado: r, logo: await lerLogo(),
     });
   } catch (e: any) { return { erro: `Falha ao gerar o PDF: ${e?.message || e}` }; }
 
@@ -200,7 +200,7 @@ async function registrarEnvio(a: {
     if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
     return { erro: e?.message || "Falha ao salvar o PDF." };
   }
-  const nome = nomeDoPdf(p.titulo);
+  const nome = nomeDoPdf(p.titulo, p.numero_revisao);
   if (versaoId) {
     await supabase.from("gp_processo_propostas").update({ arquivo: caminho, arquivo_nome: nome }).eq("id", versaoId);
     await supabase.from("gp_processos").update({ valor: r.totais.preco, updated_at: new Date().toISOString() }).eq("id", processoId!);
