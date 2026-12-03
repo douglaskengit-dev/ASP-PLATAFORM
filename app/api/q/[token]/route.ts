@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { enviarPushParaUsuarios } from "@/lib/push/send";
-import { tokenValido } from "@/lib/questionarios/api";
+import { buscarPorToken as buscar, editavelPeloCliente, tokenValido } from "@/lib/questionarios/api";
+import { listarAnexos } from "@/lib/questionarios/anexos";
 import { normalizarRespostas, QUESTIONARIOS, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 export const runtime = "nodejs";
@@ -13,24 +14,17 @@ export const runtime = "nodejs";
 const naoEncontrado = () => NextResponse.json({ erro: "Questionário não encontrado. Confira o link recebido." }, { status: 404 });
 const LIMITE_CORPO = 200_000;
 
-async function buscar(token: string) {
-  const admin = getSupabaseAdmin();
-  const { data } = await admin.from("gp_questionarios")
-    .select("id, tipo, situacao, respostas, criado_por, respondido_em, orgao:gp_orgaos(razao_social)")
-    .eq("token", token).maybeSingle();
-  return data as any;
-}
-
 export async function GET(_req: NextRequest, { params }: { params: { token: string } }) {
   if (!tokenValido(params.token)) return naoEncontrado();
   const q = await buscar(params.token);
   if (!q) return naoEncontrado();
-  const editavel = q.situacao === "enviado" || q.situacao === "respondido";
+  const editavel = editavelPeloCliente(q.situacao);
   return NextResponse.json({
     ok: true, tipo: q.tipo, cliente: q.orgao?.razao_social || null, situacao: q.situacao, editavel,
     respondido_em: q.respondido_em,
     // Depois que a revisão começa, o cliente não vê mais as respostas (só a confirmação de recebimento).
     respostas: editavel ? q.respostas || {} : null,
+    anexos: editavel ? await listarAnexos(q.id) : [],
   });
 }
 
@@ -43,7 +37,7 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   try { corpo = JSON.parse(texto); } catch { return NextResponse.json({ erro: "Dados inválidos." }, { status: 400 }); }
   const q = await buscar(params.token);
   if (!q) return naoEncontrado();
-  if (q.situacao !== "enviado" && q.situacao !== "respondido") {
+  if (!editavelPeloCliente(q.situacao)) {
     return NextResponse.json({ erro: "Este questionário já está em análise pela ASP e não pode mais ser alterado." }, { status: 409 });
   }
   const def = QUESTIONARIOS[q.tipo as TipoQuestionario];

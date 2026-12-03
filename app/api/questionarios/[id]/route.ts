@@ -3,6 +3,8 @@ import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
 import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { podeUsarCrm } from "@/lib/validacao";
 import { MSG_MIGRACAO_QUESTIONARIOS } from "@/lib/questionarios/api";
+import { listarAnexos } from "@/lib/questionarios/anexos";
+import { removerArquivos } from "@/lib/processos/arquivos";
 import { diferencas, normalizarRespostas, QUESTIONARIOS, valorNoCaminho, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 export const runtime = "nodejs";
@@ -38,6 +40,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       criado_em: q.criado_em, criado_por: q.autor?.nome_completo || null, respondido_em: q.respondido_em,
       revisao_iniciada_em: q.revisao_iniciada_em, revisado_em: q.revisado_em, revisado_por: q.revisor?.nome_completo || null,
     },
+    anexos: await listarAnexos(q.id).catch(() => []),
     correcoes: (corr || []).map((c: any) => ({
       id: c.id, campo: c.campo, valor_cliente: c.valor_cliente, valor_revisado: c.valor_revisado, motivo: c.motivo,
       em: c.corrigido_em, por: c.autor?.nome_completo || null,
@@ -111,8 +114,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const a = await exigirAcesso();
   if (a.resp) return a.resp;
   const supabase = getSupabaseRouteClient();
+  // Os caminhos antes de excluir (o cascade apaga os registros dos anexos).
+  const { data: anexos } = await supabase.from("gp_questionario_anexos").select("caminho").eq("questionario_id", params.id);
   const { data, error } = await supabase.from("gp_questionarios").delete().eq("id", params.id).eq("situacao", "enviado").select("id");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   if (!data?.length) return NextResponse.json({ erro: "Só dá para excluir um questionário ainda não respondido (e criado por você, ou sendo administrador)." }, { status: 409 });
+  await removerArquivos(((anexos || []) as any[]).map((a) => a.caminho));
   return NextResponse.json({ ok: true });
 }
