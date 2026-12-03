@@ -138,7 +138,7 @@ export default function BarraUsuario() {
   // estado intermediário). Também fecha a gaveta quando o ☰ deixa de existir
   // (janela alargada).
   // Telas de acesso (login, definir/esqueci senha) ficam sem a barra.
-  const visivel = !(pathname === "/" || pathname === "/login" || pathname === "/definir-senha" || pathname === "/esqueci-senha" || !email);
+  const visivel = !(pathname === "/" || pathname === "/login" || pathname === "/definir-senha" || pathname === "/esqueci-senha" || pathname.startsWith("/q/") || !email);
   useEffect(() => {
     const barra = barraRef.current;
     if (!visivel || !barra) return;
@@ -192,7 +192,7 @@ export default function BarraUsuario() {
 
   const abas = [
     { href: hrefDashboard(tipoPerfil), rotulo: "Dashboard" },
-    ...(podeUsarCrm(tipoPerfil) ? [{ href: "/followup", rotulo: "Follow-up" }] : []),
+    ...(podeUsarCrm(tipoPerfil) ? [{ href: "/followup", rotulo: "Follow-up" }, { href: "/questionarios", rotulo: "Questionários" }] : []),
     { href: "/projetos", rotulo: "Projetos" },
     { href: "/arquivos", rotulo: "Arquivos" },
     { href: "/catalogo", rotulo: "Catálogo" },

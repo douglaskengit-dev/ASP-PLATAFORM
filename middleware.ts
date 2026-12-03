@@ -3,8 +3,9 @@ import { updateSession } from "@/lib/supabase/middleware";
 
 // D52: "/" é a página inicial pública (landing) — vem antes do login.
 // /definir-senha (link do convite / redefinição) e /esqueci-senha precisam
-// abrir deslogado; quem já está logado também pode usá-las.
-const ROTAS_PUBLICAS = ["/", "/login", "/definir-senha", "/esqueci-senha"];
+// abrir deslogado; quem já está logado também pode usá-las. /q/<token> é o
+// questionário que o cliente responde sem login (o token é a credencial).
+const ROTAS_PUBLICAS = ["/", "/login", "/definir-senha", "/esqueci-senha", "/q"];
 
 export async function middleware(request: NextRequest) {
   const { supabaseResponse, autenticado, contaInativa } = await updateSession(request);
