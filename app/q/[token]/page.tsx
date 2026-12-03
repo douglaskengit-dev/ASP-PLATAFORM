@@ -6,15 +6,17 @@
  * perder o que foi digitado se a página fechar. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Formulario from "@/app/components/questionario/Formulario";
+import Anexos, { type AnexoUi } from "@/app/components/questionario/Anexos";
 import { QUESTIONARIOS, pendencias, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
-interface Dados { tipo: TipoQuestionario; cliente: string | null; situacao: string; editavel: boolean; respondido_em: string | null; respostas: Respostas | null }
+interface Dados { tipo: TipoQuestionario; cliente: string | null; situacao: string; editavel: boolean; respondido_em: string | null; respostas: Respostas | null; anexos: AnexoUi[] }
 
 const chaveLocal = (t: string) => `asp-questionario-${t}`;
 
 export default function QuestionarioPublico({ params }: { params: { token: string } }) {
   const [dados, setDados] = useState<Dados | null>(null);
   const [valores, setValores] = useState<Respostas>({});
+  const [anexos, setAnexos] = useState<AnexoUi[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -26,6 +28,7 @@ export default function QuestionarioPublico({ params }: { params: { token: strin
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErro(d.erro || "Não foi possível abrir o questionário."); return; }
       setDados(d);
+      setAnexos(d.anexos || []);
       let v: Respostas = d.respostas || {};
       // Rascunho local mais novo que o salvo no servidor (página fechada sem salvar).
       try {
@@ -101,6 +104,7 @@ export default function QuestionarioPublico({ params }: { params: { token: strin
               </p>
               {dados.respondido_em && <p className="detalhe" style={{ color: "var(--sucesso)" }}>Já enviado em {new Date(dados.respondido_em).toLocaleString("pt-BR")}. Você pode alterar e enviar de novo.</p>}
               <Formulario def={def} valores={valores} onChange={alterar} />
+              <Anexos api={`/api/q/${params.token}/anexos`} lista={anexos} pedidos={def.anexos} podeEditar onMudou={setAnexos} />
               <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20, background: "var(--bg-card)", borderTop: "1px solid var(--borda)", boxShadow: "0 -4px 16px rgba(0,0,0,.12)" }}>
                 <div style={{ maxWidth: 860, margin: "0 auto", padding: "12px 16px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                   <span className="detalhe" role="status" style={{ marginRight: "auto" }}>{erro ? <span className="erro-texto">{erro}</span> : msg}</span>

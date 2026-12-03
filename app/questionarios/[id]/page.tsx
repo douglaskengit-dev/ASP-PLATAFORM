@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Formulario from "@/app/components/questionario/Formulario";
+import Anexos, { type AnexoUi } from "@/app/components/questionario/Anexos";
 import {
   diferencas, pendencias, QUESTIONARIOS, ROTULO_SITUACAO, rotuloDoCaminho, textoDoValor,
   type Respostas, type SituacaoQuestionario, type TipoQuestionario, type Valor,
@@ -22,6 +23,7 @@ interface Correcao { id: number; campo: string; valor_cliente: Valor | null; val
 export default function RevisaoQuestionario({ params }: { params: { id: string } }) {
   const [q, setQ] = useState<Q | null>(null);
   const [corr, setCorr] = useState<Correcao[]>([]);
+  const [anexos, setAnexos] = useState<AnexoUi[]>([]);
   const [edicao, setEdicao] = useState<Respostas | null>(null);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
     const r = await fetch(`/api/questionarios/${params.id}`, { cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { setErro(d.erro || "Falha ao carregar."); return; }
-    setQ(d.questionario); setCorr(d.correcoes || []); setEdicao(d.questionario.revisao ? { ...d.questionario.revisao } : null); setMotivo("");
+    setQ(d.questionario); setCorr(d.correcoes || []); setAnexos(d.anexos || []); setEdicao(d.questionario.revisao ? { ...d.questionario.revisao } : null); setMotivo("");
   }, [params.id]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -40,7 +42,12 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
   const base = q ? (q.revisao ?? q.respostas) : {};
   const atuais = edicao ?? base;
   const mudancas = useMemo(() => (def && q?.revisao && edicao ? diferencas(def, q.revisao, edicao) : []), [def, q, edicao]);
-  const pend = useMemo(() => (def ? pendencias(def, atuais) : []), [def, atuais]);
+  const pend = useMemo(() => {
+    if (!def) return [];
+    const p = pendencias(def, atuais);
+    if (!anexos.length) p.push({ campo: "anexos", rotulo: "Fotos e desenhos", tipo: "verificar", texto: "Nenhum arquivo anexado." });
+    return p;
+  }, [def, atuais, anexos]);
   const marcados = useMemo(() => new Set(pend.filter((p) => p.tipo !== "custo").map((p) => p.campo)), [pend]);
 
   async function acao(corpo: Record<string, unknown>, msg: string) {
@@ -134,6 +141,8 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
         <Formulario def={def} valores={atuais} onChange={emRevisao ? setEdicao : undefined} somenteLeitura={!emRevisao}
           original={q.revisao ? q.respostas : null} marcados={emRevisao ? marcados : undefined} />
       ) : null}
+
+      <Anexos api={`/api/questionarios/${q.id}/anexos`} lista={anexos} pedidos={def.anexos} podeEditar={q.situacao !== "revisado"} download onMudou={setAnexos} />
 
       {corr.length > 0 && (
         <details className="card">

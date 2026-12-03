@@ -34,7 +34,11 @@ export type Coluna =
   | { id: string; rotulo: string; tipo: "escolha"; opcoes: Opcao[]; calculo?: boolean };
 
 export interface Secao { titulo: string; descricao?: string; campos: Campo[] }
-export interface DefinicaoQuestionario { tipo: TipoQuestionario; titulo: string; nota?: string; secoes: Secao[] }
+export interface DefinicaoQuestionario {
+  tipo: TipoQuestionario; titulo: string; nota?: string; secoes: Secao[];
+  /** O que pedir ao cliente como anexo (fotos, desenhos). */
+  anexos: string[];
+}
 
 export type Valor = string | string[] | Record<string, string>[];
 export type Respostas = Record<string, Valor>;
@@ -99,6 +103,7 @@ const ORIGEM_AGUA = op(["concessionaria", "Concessionária"], ["poco", "Poço"],
 export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   agua: {
     tipo: "agua", titulo: "Serviços em Tanques de Água",
+    anexos: ["Desenho do tanque", "Fotos do tanque (geral, boca de visita e acesso)"],
     secoes: [
       CLIENTE,
       { titulo: "Serviço", campos: [
@@ -130,6 +135,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   produto: {
     tipo: "produto", titulo: "Serviços em Tanques de Produto",
+    anexos: ["Desenho do tanque", "Fotos do tanque (geral, bocas de visita e costado)"],
     nota: "Para a entrada dos equipamentos, o tanque deve estar descomissionado e isento de gases tóxicos.",
     secoes: [
       CLIENTE,
@@ -160,6 +166,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   dutos: {
     tipo: "dutos", titulo: "Serviços em Dutos e Tubulações",
+    anexos: ["Desenho da tubulação", "Fotos da tubulação", "Medidas e fotos dos acessos para a entrada do robô"],
     secoes: [
       CLIENTE,
       { titulo: "Serviço", campos: [
@@ -182,6 +189,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   pig: {
     tipo: "pig", titulo: "Serviços em Dutos e Tubulações utilizando pig",
+    anexos: ["Desenho isométrico / as built", "Fotos da tubulação", "Fotos e desenho do canhão lançador e recebedor (se houver)", "Relatório de inspeção ou limpeza anterior (se houver)"],
     secoes: [
       CLIENTE,
       { titulo: "Serviço", campos: [
@@ -221,6 +229,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   raspador: {
     tipo: "raspador", titulo: "Dimensionamento de Raspadores de Lodo em Decantadores",
+    anexos: ["Desenho do decantador", "Fotos do decantador (piso e interferências)"],
     secoes: [
       CLIENTE,
       { titulo: "Decantadores", descricao: "Uma linha por decantador.", campos: [
@@ -244,6 +253,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   torre: {
     tipo: "torre", titulo: "Serviços em Torres de Resfriamento",
+    anexos: ["Desenho da torre", "Fotos da torre e das células"],
     nota: "O projeto se divide em duas fases: 1ª inspeção visual e batimetria; 2ª limpeza e separação dos resíduos. O poço de sucção não é objeto da limpeza.",
     secoes: [
       CLIENTE,
@@ -271,6 +281,7 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   },
   costado: {
     tipo: "costado", titulo: "Serviços de Limpeza de Costado",
+    anexos: ["Desenho do equipamento a ser limpo", "Fotos do equipamento (costado e teto)"],
     secoes: [
       CLIENTE,
       { titulo: "Serviço", campos: [
