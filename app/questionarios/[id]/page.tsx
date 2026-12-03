@@ -151,8 +151,8 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
             {corr.map((c) => (
               <li key={c.id} style={{ padding: "8px 0", borderTop: "1px solid var(--borda)" }}>
                 <strong>{rotuloDoCaminho(def, q.revisao ?? q.respostas, c.campo)}</strong>:{" "}
-                {textoDoValor(def, c.campo.split(".")[0].replace(/__(outro|detalhe)$/, ""), c.valor_cliente ?? undefined)} →{" "}
-                <strong>{textoDoValor(def, c.campo.split(".")[0].replace(/__(outro|detalhe)$/, ""), c.valor_revisado ?? undefined)}</strong>
+                {textoDoValor(def, c.campo.split(".")[0], c.valor_cliente ?? undefined)} →{" "}
+                <strong>{textoDoValor(def, c.campo.split(".")[0], c.valor_revisado ?? undefined)}</strong>
                 <span className="detalhe" style={{ display: "block" }}>“{c.motivo}” · {new Date(c.em).toLocaleString("pt-BR")}{c.por ? ` · ${c.por}` : ""}</span>
               </li>
             ))}

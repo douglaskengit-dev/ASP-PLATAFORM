@@ -65,9 +65,14 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!q) return NextResponse.json({ erro: "Questionário não encontrado." }, { status: 404 });
   const def = QUESTIONARIOS[q.tipo as TipoQuestionario];
   const agora = new Date().toISOString();
+  // Só grava se ninguém mudou o questionário desde a leitura (cliente salvando
+  // ou outra pessoa revisando ao mesmo tempo).
   const atualizar = async (mud: Record<string, unknown>) => {
-    const { error } = await supabase.from("gp_questionarios").update({ ...mud, atualizado_em: agora }).eq("id", q.id);
-    return error ? NextResponse.json({ erro: error.message }, { status: 500 }) : null;
+    const { data, error } = await supabase.from("gp_questionarios").update({ ...mud, atualizado_em: agora })
+      .eq("id", q.id).eq("situacao", q.situacao).eq("atualizado_em", q.atualizado_em).select("id");
+    if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+    if (!data?.length) return NextResponse.json({ erro: "O questionário mudou enquanto você trabalhava (o cliente salvou ou outra pessoa revisou). Recarregue a página." }, { status: 409 });
+    return null;
   };
 
   switch (corpo.acao) {
@@ -89,10 +94,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
         questionario_id: q.id, campo: m.caminho, valor_cliente: valorNoCaminho(q.respostas as Respostas, m.caminho) ?? null,
         valor_revisado: m.depois ?? null, motivo, corrigido_por: profile.id,
       }));
+      const e = await atualizar({ revisao: nova });
+      if (e) return e;
       const { error: ec } = await supabase.from("gp_questionario_correcoes").insert(linhas);
       if (ec) return NextResponse.json({ erro: ec.message }, { status: 500 });
-      const e = await atualizar({ revisao: nova });
-      return e ?? NextResponse.json({ ok: true, correcoes: linhas.length });
+      return NextResponse.json({ ok: true, correcoes: linhas.length });
     }
     case "liberar": {
       if (q.situacao !== "em_revisao") return NextResponse.json({ erro: "Só é possível liberar um questionário em revisão." }, { status: 409 });

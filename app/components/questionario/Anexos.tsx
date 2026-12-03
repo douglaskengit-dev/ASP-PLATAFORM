@@ -23,6 +23,7 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
   onMudou: (lista: AnexoUi[]) => void;
 }) {
   const [enviando, setEnviando] = useState<string | null>(null);
+  const camera = useRef<HTMLInputElement>(null);
   const [erros, setErros] = useState<string[]>([]);
   const entrada = useRef<HTMLInputElement>(null);
 
@@ -38,9 +39,10 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
     const falhas: string[] = [];
     let atual = [...lista];
     const supabase = getSupabaseBrowserClient();
-    for (const original of Array.from(arquivos)) {
+    const todos = Array.from(arquivos);
+    for (const [n, original] of todos.entries()) {
       if (atual.length >= LIMITE_ARQUIVOS) { falhas.push(`${original.name}: limite de ${LIMITE_ARQUIVOS} arquivos.`); continue; }
-      setEnviando(original.name);
+      setEnviando(todos.length > 1 ? `${n + 1} de ${todos.length}` : original.name);
       try {
         // Foto: reduz (2400 px, boa para ler placa e detalhe); HEIC que o navegador não lê vai como está.
         const f = original.type.startsWith("image/") && !/heic|heif/i.test(original.type) ? await comprimirImagem(original, 2400, 0.85) : original;
@@ -59,6 +61,7 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
     setEnviando(null);
     setErros(falhas);
     if (entrada.current) entrada.current.value = "";
+    if (camera.current) camera.current.value = "";
   }
 
   async function remover(a: AnexoUi) {
@@ -72,9 +75,14 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
     <section className={s.secao}>
       <h2>Fotos e desenhos</h2>
       <p className={s.secaoDesc}>
-        {pedidos.length ? <>Envie, se tiver: {pedidos.join("; ")}.</> : "Envie fotos e desenhos que ajudem a entender o serviço."}{" "}
+        {podeEditar ? "Opcional, mas ajuda muito a ASP a entender o serviço sem visita. " : ""}
         Fotos, PDF, desenho (DWG/DXF), Word ou Excel, até 25 MB cada.
       </p>
+      {podeEditar && pedidos.length > 0 && (
+        <ul className={s.pedidos}>
+          {pedidos.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
       {lista.length > 0 && (
         <ul style={{ listStyle: "none", margin: "0 0 10px", padding: 0 }}>
           {lista.map((a) => (
@@ -84,7 +92,7 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
                 {download ? <a href={`${api}?anexo=${a.id}`}>{a.nome}</a> : a.nome}
                 <span className={s.ajuda}> · {tamanhoLegivel(a.tamanho)}{download ? ` · ${a.enviado_pelo_cliente ? "enviado pelo cliente" : "anexado pela ASP"}` : ""}</span>
               </span>
-              {podeEditar && <button type="button" className={`${s.botaoTexto} ${s.remover}`} onClick={() => remover(a)}>remover</button>}
+              {podeEditar && <button type="button" className={`${s.botaoTexto} ${s.remover}`} aria-label={`Remover ${a.nome}`} onClick={() => remover(a)}>Remover</button>}
             </li>
           ))}
         </ul>
@@ -92,10 +100,16 @@ export default function Anexos({ api, lista, pedidos, podeEditar, download, onMu
       {podeEditar && (
         <>
           <input ref={entrada} type="file" multiple accept={ACEITA_ANEXO} style={{ display: "none" }} onChange={(e) => enviar(e.target.files)} />
-          <button type="button" className="btn-doc" disabled={!!enviando || lista.length >= LIMITE_ARQUIVOS} onClick={() => entrada.current?.click()}>
-            {enviando ? `Enviando ${enviando}…` : "📎 Anexar arquivos"}
-          </button>
-          <span className={s.ajuda} style={{ marginLeft: 10 }}>{lista.length} de {LIMITE_ARQUIVOS}</span>
+          <input ref={camera} type="file" accept="image/*" capture="environment" style={{ display: "none" }} onChange={(e) => enviar(e.target.files)} />
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+            <button type="button" className="btn-doc" disabled={!!enviando || lista.length >= LIMITE_ARQUIVOS} onClick={() => camera.current?.click()}>
+              📷 Tirar foto
+            </button>
+            <button type="button" className="btn-doc" disabled={!!enviando || lista.length >= LIMITE_ARQUIVOS} onClick={() => entrada.current?.click()}>
+              📎 Escolher arquivos
+            </button>
+            <span className={s.ajuda} role="status">{enviando ? `Enviando ${enviando}…` : `${lista.length} de ${LIMITE_ARQUIVOS} arquivos`}</span>
+          </div>
         </>
       )}
       {!podeEditar && lista.length === 0 && <p className={s.ajuda} style={{ margin: 0 }}>Nenhum arquivo anexado.</p>}

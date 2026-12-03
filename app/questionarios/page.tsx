@@ -12,6 +12,7 @@ interface Item {
   criado_em: string; respondido_em: string | null; revisado_em: string | null; criado_por: string | null;
 }
 interface Orgao { id: string; razao_social: string; cidade?: string; uf?: string }
+interface ContatoOpcao { id: string; nome_completo: string; cargo?: string; ativo?: boolean }
 
 const COR: Record<SituacaoQuestionario, string> = { enviado: "var(--texto-suave)", respondido: "var(--pendente)", em_revisao: "var(--primaria)", revisado: "var(--sucesso)" };
 const linkDoQuestionario = (token: string) => (typeof window === "undefined" ? `/q/${token}` : `${window.location.origin}/q/${token}`);
@@ -22,9 +23,10 @@ export default function QuestionariosPage() {
   const [aviso, setAviso] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
-  const [novo, setNovo] = useState({ orgaoId: "", tipo: "" });
+  const [novo, setNovo] = useState({ orgaoId: "", tipo: "", contatoId: "" });
+  const [contatos, setContatos] = useState<ContatoOpcao[]>([]);
   const [criando, setCriando] = useState(false);
-  const [criado, setCriado] = useState<{ id: string; token: string } | null>(null);
+  const [criado, setCriado] = useState<{ id: string; token: string; preenchidos: number } | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<"" | SituacaoQuestionario>("");
 
@@ -40,6 +42,17 @@ export default function QuestionariosPage() {
     fetch("/api/orgaos").then((r) => r.json()).then((d) => setOrgaos((d.orgaos || []).sort((a: Orgao, b: Orgao) => a.razao_social.localeCompare(b.razao_social, "pt-BR")))).catch(() => {});
   }, [carregar]);
 
+  // Contatos do cliente: o escolhido vai como responsável no questionário.
+  useEffect(() => {
+    setContatos([]);
+    if (!novo.orgaoId) return;
+    fetch(`/api/orgaos/${novo.orgaoId}`).then((r) => r.json()).then((d) => {
+      const ativos: ContatoOpcao[] = (d.orgao?.contatos || []).filter((c: ContatoOpcao) => c.ativo !== false);
+      setContatos(ativos);
+      setNovo((n) => ({ ...n, contatoId: ativos[0]?.id || "nenhum" }));
+    }).catch(() => {});
+  }, [novo.orgaoId]);
+
   async function criar(e: React.FormEvent) {
     e.preventDefault();
     setCriando(true); setErro(null); setCriado(null);
@@ -47,8 +60,8 @@ export default function QuestionariosPage() {
       const r = await fetch("/api/questionarios", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(novo) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErro(d.erro || "Falha ao criar."); return; }
-      setCriado({ id: d.id, token: d.token });
-      setNovo({ orgaoId: "", tipo: "" });
+      setCriado({ id: d.id, token: d.token, preenchidos: d.preenchidos || 0 });
+      setNovo({ orgaoId: "", tipo: "", contatoId: "" });
       await carregar();
     } finally { setCriando(false); }
   }
@@ -84,6 +97,15 @@ export default function QuestionariosPage() {
               {TIPOS_QUESTIONARIO.map((t) => <option key={t.valor} value={t.valor}>{t.rotulo}</option>)}
             </select>
           </label>
+          {novo.orgaoId && (
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">Responsável no cliente (já vai preenchido)</span>
+              <select value={novo.contatoId} onChange={(e) => setNovo((n) => ({ ...n, contatoId: e.target.value }))}>
+                {contatos.map((c) => <option key={c.id} value={c.id}>{c.nome_completo}{c.cargo ? ` — ${c.cargo}` : ""}</option>)}
+                <option value="nenhum">Nenhum (o cliente preenche)</option>
+              </select>
+            </label>
+          )}
           <button type="submit" className="btn-azul" disabled={criando}>{criando ? "Criando…" : "Criar e gerar link"}</button>
         </div>
         {criado && (
@@ -93,7 +115,10 @@ export default function QuestionariosPage() {
               <code style={{ wordBreak: "break-all", fontSize: 13 }}>{linkDoQuestionario(criado.token)}</code>
               <button type="button" className="btn-doc" onClick={() => copiar(criado.token)}>{copiado === criado.token ? "✓ Copiado" : "Copiar link"}</button>
             </div>
-            <p className="detalhe" style={{ margin: "6px 0 0" }}>O cliente responde sem login. Quando ele enviar, você recebe um aviso.</p>
+            <p className="detalhe" style={{ margin: "6px 0 0" }}>
+              O cliente responde sem login. Quando ele enviar, você recebe um aviso.
+              {criado.preenchidos > 0 && ` ${criado.preenchidos} campo(s) já vão preenchidos com o cadastro (empresa, CNPJ, local e responsável): o cliente só confere.`}
+            </p>
           </div>
         )}
       </form>
