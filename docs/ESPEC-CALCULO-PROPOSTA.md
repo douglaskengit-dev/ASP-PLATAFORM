@@ -1,0 +1,180 @@
+# Cálculo da proposta a partir do questionário — especificação (rascunho para validação)
+
+Módulo de Proposta do Comercial: o cliente responde o questionário do serviço,
+o sistema calcula dias, custos e preço no mesmo modelo das planilhas de
+`Questinoarios/Base de Calculo`, e a proposta só vai para o Follow-up depois de
+aprovada.
+
+Este documento é só a regra de cálculo. Tela, aprovação e passagem para o
+Follow-up ficam para a especificação do módulo.
+
+## 1. Decisões já tomadas (03/12/2026)
+
+| Tema | Regra |
+|---|---|
+| Margem | **% do preço de venda**, como as planilhas calculam (margem ÷ preço). **Mínimo 25%**, e o sistema já sugere 25%. O Comercial pode subir. Abaixo de 25% a proposta vai para aprovação da Gerência. |
+| Margem de segurança nos dias | **15%** para todos os serviços (planilhas usavam 30% no costado, 15% na torre e 100% no tanque SCI). |
+| Robô | **Diária de uso de R$ 1.890/dia**, como os outros equipamentos. Não entra mais o investimento inteiro num orçamento (a planilha de costado lançava R$ 170.100). |
+| Negociação | **2%** do preço. |
+| Valores padrão | **Todos editáveis.** Nenhum número desta especificação fica fixo no código: percentuais, diárias, produtividades, vazão, horas/dia, dias de montagem, sobretaxas e dias de inspeção são parâmetros que a Gerência altera na tabela de preços (seção 5). |
+
+## 2. Fórmula do preço
+
+```
+Custo operacional = soma dos itens (seção 5)
+Preço de venda    = Custo operacional ÷ (1 − impostos − comissão − negociação − margem)
+                  = Custo ÷ (1 − 21% − 3% − 2% − 25%) = Custo ÷ 0,49   (valores padrão, editáveis)
+```
+
+Cada linha aparece em R$ e em % do preço, como nas planilhas (impostos, comissão,
+negociação, margem, custo).
+
+## 3. Fases e dias
+
+Igual às planilhas: cada item de custo entra nas fases em que é usado.
+
+| Fase | Dias |
+|---|---|
+| Mobilização / desmobilização | parâmetro por faixa de distância da base (Itu/SP); viagem aérea acima de uma distância limite |
+| Integração | resposta 1 do bloco de Segurança ("Duração: __ dias"); 0 se não houver integração |
+| Serviço (uma ou mais fases) | regra do serviço (seção 4) |
+
+**Arredondamento:** dias de serviço sempre arredondados **para cima** depois da
+margem de segurança. Hoje as planilhas calculam 2,36 dias, mas a fase usa "3+1+2"
+digitado à mão; no sistema a conta fica ligada à fórmula.
+
+## 4. Regras por serviço (dias de serviço)
+
+Variáveis vêm do questionário: tabela "Equipamentos" (uma linha por equipamento)
+e bloco "Segurança e acesso". Quando o cliente não informar, o sistema usa o
+padrão e marca a proposta como **estimada**.
+
+### 4.1 Limpeza de costado (robô)
+```
+Área do teto    = π × (D/2)²          se "TETO" marcado
+Área do costado = π × D × H           se "COSTADO" marcado
+Dias            = ⌈ (área ÷ produtividade) × 1,15 ⌉ + dias de preparação
+```
+Produtividade padrão **400 m²/dia**; preparação **2 dias** (planilha 63MG26).
+
+### 4.2 Limpeza de sedimentos (tanque de água, tanque de produto, torre)
+```
+Área do fundo = π × (D/2)²  (circular)   ou   C × L  (retangular; torre: soma das células)
+Volume        = área × altura média de sedimentos (m)
+Rendimento    = vazão da bomba (m³/h) × horas de trabalho por dia
+Dias          = ⌈ (volume ÷ rendimento) × 1,15 ⌉ + dias de montagem
+```
+Padrões das planilhas: vazão **1,5 m³/h** (1,2 a 2), **6 h/dia** (ou o horário
+respondido no questionário), montagem **2 dias** (torre) / **4 dias** (tanque).
+
+### 4.3 Descarte com separação (geobag), se escolhido no questionário
+```
+Cage bags  = ⌈ volume ÷ 0,5 ⌉           (bag de 0,7 m³, útil 0,5)
+Floculante = dias × horas/dia × 12,5 L   (IBC 1.000 L)
+Polímero   = dias × horas/dia × 125 × 0,0005 kg
+```
+Cada um com **+30%** sobre o preço do insumo (planilha 55MG26).
+
+### 4.4 Inspeção visual, batimetria, UT de fundo, VDT, dutos com pig
+Nas planilhas os dias são definidos por experiência. Proposta: **dias por
+equipamento (ou por km de duto) como parâmetro de cada procedimento**, sempre
+editáveis pelo Comercial.
+
+| Serviço | Referência nas planilhas |
+|---|---|
+| Inspeção visual + UT de fundo | 1 dia por tanque (5 tanques DOW) |
+| Visual + batimetria de tanque | 3 dias (tanque SCI Ø 18 m) |
+| Visual + batimetria de torre | 4 dias (12 células) |
+| Inspeção visual de duto | 5 dias (370 m, Ø 1.000 mm) |
+| Duto com pig + VDT | limpeza 2 d + dummy 1 d + inspeção 1 d (4,5 km, 8") |
+
+### 4.5 Raspador de lodo
+É venda de equipamento, não serviço de campo: fica fora desta primeira versão.
+
+## 5. Tabela de preços e parâmetros (mantida pela Gerência, tudo editável)
+
+Valores atuais das planilhas, para conferência. Onde variam, está a faixa. Cada
+linha vira um parâmetro editável no sistema, com histórico de quem alterou e
+quando. Uma proposta guarda os valores usados no momento do cálculo: mudar a
+tabela depois não altera propostas já emitidas.
+
+| Grupo | Item | Valor | Unidade |
+|---|---|---|---|
+| Equipe | Engenheiro | 1.200 – 2.000 | R$/dia (hoje por pessoa; proposta: por função) |
+| | Técnico de operação | 700 – 900 | R$/dia |
+| | Auxiliar de operação | 400 – 700 | R$/dia |
+| | Técnico de VDT (terceiro, c/ impostos) | 1.846,15 | R$/dia |
+| Mobilização | Engenheiro / técnico / auxiliar (dia de viagem) | 900 / 600 / 300 | R$/dia |
+| Transporte da equipe | Aéreo doméstico (ida e volta) | 1.200 – 1.500 | R$/pessoa |
+| | Translado aeroporto | 200 | R$ |
+| | Aluguel de veículo | 300 – 500 | R$/dia |
+| | Combustível de viagem / na obra | 80 – 150 / 50 | R$/dia |
+| Estadia | Hotel | 300 | R$/pessoa/dia |
+| | Refeições (almoço e jantar) | 150 – 180 | R$/pessoa/dia |
+| | Comunicação | 30 – 50 | R$/pessoa/dia |
+| Equipamentos | **Robô de limpeza** | **1.890** | **R$/dia** |
+| | Rádios | 300 – 400 | R$/obra |
+| | Gerador (se não houver energia) | 400/dia ou 1.200 – 7.000/obra | — |
+| | Combustível do gerador | 7 × 30 L | R$/dia |
+| | Bomba de alta pressão | 20.000 | R$/obra |
+| | Banheiro químico (se não houver) | 1.500 | R$/obra |
+| | Bacia de contenção | 7.000 | R$/obra |
+| Consumo | Produtos de limpeza (costado) | 6.000 | R$/obra |
+| | Cage bag | 50 | R$/un. |
+| | Floculante | 4,20 | R$/L |
+| | Polímero | 40 | R$/kg |
+| | Pigs (espuma, escovas, placa calibradora, flex) | 504 – 2.335 | R$/un. |
+| Relatório | Impresso + mídia | 800 – 1.500 | R$/obra |
+| Percentuais | Impostos | 21% | do preço |
+| | Comissão | 3% | do preço |
+| | Negociação | 2% | do preço |
+| | Margem | 25% (mínimo e sugerida) | do preço |
+| | Margem de segurança nos dias | 15% | dos dias de serviço |
+| | Sobretaxa de insumos (geobag, floculante, polímero) | 30% | do custo do insumo |
+
+**Diária do robô:** R$ 1.890/dia = investimento (90.000 € × 6,3 = R$ 567.000)
+÷ 300 dias de uso esperados em 3 anos.
+
+**Também editáveis (parâmetros de cálculo):** produtividade do costado
+(400 m²/dia), dias de preparação do costado (2), vazão da bomba (1,5 m³/h),
+horas de trabalho por dia (6), dias de montagem (torre 2, tanque 4), volume útil
+do cage bag (0,5 m³), consumo de floculante (12,5 L/h) e de polímero, dias de
+inspeção por equipamento (4.4) e faixas de mobilização.
+
+## 6. Itens que o questionário liga ou desliga
+
+| Resposta | Efeito no cálculo |
+|---|---|
+| Integração = Sim, N dias | fase Integração com N dias (equipe, hotel, refeição, veículo) |
+| Horário das __ às __ h | horas/dia do rendimento (limpeza de sedimentos) |
+| Energia = Não | gerador + combustível do gerador |
+| Banheiro = Não | banheiro químico |
+| Caminhão não chega / guindaste = Sim | movimentação de carga |
+| Área classificada = Sim | equipamento certificado (item a cadastrar) |
+| Descarte com separação | geobag + floculante + polímero (4.3) |
+| Cidade/UF | faixa de distância → dias e meio de mobilização |
+| Tabela "Equipamentos" | uma linha de cálculo por equipamento; dias somados |
+
+## 7. Memória de cálculo e ajustes
+
+- Tela no mesmo formato das planilhas (grupos de custo × fases), para a equipe
+  reconhecer.
+- O Comercial pode mudar dias, quantidades e incluir itens, sempre com
+  justificativa registrada.
+- Proposta com dado estimado (resposta em branco) mostra o aviso "estimado".
+
+## 8. Pendente de definição
+
+Os pontos 3 a 6 são preenchidos na tela **Precificação** (`/precificacao`):
+os valores chegam das planilhas marcados como "a confirmar", e a Gerência ajusta
+e confirma. A tabela é `gp_precificacao_parametros` (migração
+`20261204100000_asp_precificacao_parametros`), com histórico de cada mudança.
+
+
+1. ~~Valor da diária do robô~~ → R$ 1.890/dia.
+2. ~~Negociação~~ → 2%.
+3. **Diárias da equipe por função**, em vez de por pessoa, com os valores de cada função.
+4. **Dias padrão de inspeção** por tipo de equipamento (tabela 4.4).
+5. **Mobilização:** faixas de distância, dias de viagem e a partir de quantos km
+   a viagem é aérea.
+6. **Horas de trabalho por dia** padrão (6 h) e vazão padrão da bomba (1,5 m³/h).

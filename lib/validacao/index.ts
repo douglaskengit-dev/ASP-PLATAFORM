@@ -43,3 +43,4 @@ export * from "./recorrencia";
 export * from "./acesso";
 export * from "./email";
 export * from "./crm";
+export * from "./precificacao";
