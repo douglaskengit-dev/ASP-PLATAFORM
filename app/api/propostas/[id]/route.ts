@@ -6,7 +6,7 @@ import {
   colunasDoResultado, lerParametros, lerQuestionariosRevisados, MSG_MIGRACAO_PROPOSTAS, recalcular, type QuestionarioDaProposta,
 } from "@/lib/propostas/api";
 import { validarAjustes, validarDistancia, validarMargem } from "@/lib/propostas/ajustes";
-import type { Ajustes, Parametros } from "@/lib/propostas/calculo";
+import { divisorPreco, type Ajustes, type Parametros } from "@/lib/propostas/calculo";
 
 export const runtime = "nodejs";
 
@@ -96,6 +96,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const questionarios = p.questionarios as QuestionarioDaProposta[];
   const aj = validarAjustes(corpo.ajustes, idsDosItens(parametros, questionarios));
   if ("erro" in aj) return NextResponse.json({ erro: aj.erro }, { status: 400 });
+  // Margem que, somada a impostos, comissão e negociação, deixa o preço impossível.
+  const margens = [m.margem, ...Object.values(aj.ajustes).map((x) => x.margem).filter((x): x is number => x != null)];
+  if (margens.some((x) => divisorPreco(parametros, x) <= 0.05))
+    return NextResponse.json({ erro: "Margem alta demais: com os impostos, a comissão e a negociação atuais o preço fica impossível." }, { status: 400 });
   const titulo = typeof corpo.titulo === "string" && corpo.titulo.trim() ? corpo.titulo.trim().slice(0, 200) : p.titulo;
   const local = typeof corpo.local === "string" ? corpo.local.trim().slice(0, 200) || null : p.local;
 

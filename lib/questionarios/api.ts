@@ -9,7 +9,7 @@ export const tokenValido = (t: unknown): t is string => typeof t === "string" &&
 export async function buscarPorToken(token: string): Promise<any | null> {
   const { getSupabaseAdmin } = await import("@/lib/supabase/server");
   const { data } = await getSupabaseAdmin().from("gp_questionarios")
-    .select("id, tipo, situacao, respostas, criado_por, respondido_em, orgao:gp_orgaos(razao_social)")
+    .select("id, tipo, situacao, respostas, criado_por, respondido_em, atualizado_em, orgao:gp_orgaos(razao_social)")
     .eq("token", token).maybeSingle();
   return data;
 }

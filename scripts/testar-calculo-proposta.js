@@ -173,3 +173,73 @@ test("validarAjustes exige justificativa e descarta itens que não existem", () 
   assert.deepEqual(validarAjustes({ x: { opcional: true } }, ids), { ajustes: { x: { opcional: true } } });
   assert.ok("erro" in validarAjustes({ x: { dias: 999, justificativa: "a" } }, ids));
 });
+
+// ── Correções da revisão de QA ───────────────────────────────────────────────
+const { horaDe, numeroDe, pendencias, QUESTIONARIOS, textoDoValor } = require(path.join(RAIZ, "lib/questionarios/definicoes.ts"));
+
+test("item opcional não encarece a mobilização nem a integração do total", () => {
+  const resp = { servicos: ["inspecao_visual", "limpeza"], seg_integracao: "sim", seg_integracao__detalhe: "2",
+    equipamentos: [{ tag: "TQ", formato: "circular", diametro: "10", altura: "5", sedimentos: "10" }] };
+  const q = [{ id: "a", tipo: "agua", respostas: resp }];
+  const limp = servicos(proposta(q)).find((i) => i.servico === "limpeza");
+  const so = proposta([{ id: "a", tipo: "agua", respostas: { ...resp, servicos: ["inspecao_visual"] } }]);
+  const opc = proposta(q, { ajustes: { [limp.id]: { opcional: true, paralelo: true } } });
+  perto(opc.totais.preco, so.totais.preco, 0.05);
+  // a viagem da equipe do opcional fica no próprio item
+  assert.ok(servicos(opc).find((i) => i.servico === "limpeza").custos.some((c) => c.descricao.includes("dia de viagem")));
+});
+
+test("ajuste fica com o equipamento (TAG), não com a posição da linha", () => {
+  const linhas = [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }];
+  const r1 = proposta([{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: linhas } }]);
+  const idA = servicos(r1)[0].id;
+  const r2 = proposta([{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [linhas[1]] } }],
+    { ajustes: { [idA]: { dias: 20, justificativa: "acesso" } } });
+  assert.notEqual(servicos(r2)[0].dias, 20);
+});
+
+test("prazo considera item em paralelo mais longo que a sequência", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "5", altura: "5" }, { tag: "B", diametro: "40", altura: "20" }] } }];
+  const [, b] = servicos(proposta(q));
+  const r = proposta(q, { ajustes: { [b.id]: { paralelo: true } } });
+  assert.equal(r.totais.prazoDias, r.itens[0].dias + b.dias);
+});
+
+test("integração sempre existe e aceita dias quando o cliente não pediu", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  assert.equal(proposta(q).itens.find((i) => i.id === "integracao").dias, 0);
+  const r = proposta(q, { ajustes: { integracao: { dias: 2, justificativa: "exigência verbal" } } });
+  assert.equal(r.itens.find((i) => i.id === "integracao").dias, 2);
+});
+
+test("torre completa não fica estimada só por depender da batimetria", () => {
+  const r = proposta([{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], descarte: "descarte",
+    equipamentos: [{ tag: "T", celulas: "2", comprimento: "5", largura: "5", sedimentos: "10" }] } }], { distanciaKm: 50 });
+  assert.equal(r.estimado, false);
+});
+
+test("leitura de números e horas", () => {
+  assert.equal(numeroDe("-10"), null);
+  assert.equal(numeroDe("1e3"), null);
+  assert.equal(numeroDe("1.234,5"), 1234.5);
+  assert.equal(horaDe("07:30"), 7.5);
+  assert.equal(horaDe("7h"), 7);
+  assert.equal(horaDe("17,5"), 17.5);
+  assert.equal(horaDe("25"), null);
+});
+
+test("pendências ignoram campos escondidos e apontam e-mail e diâmetro de duto", () => {
+  const ret = pendencias(QUESTIONARIOS.agua, { servicos: ["inspecao_visual"], equipamentos: [{ tag: "T", formato: "retangular", altura: "3", sedimentos: "5" }] });
+  assert.ok(!ret.some((x) => x.campo === "equipamentos.0.diametro"));
+  assert.ok(ret.some((x) => x.campo === "equipamentos.0.comprimento"));
+  assert.ok(!ret.some((x) => x.campo === "descarte"), "descarte só aparece com limpeza");
+  const d = pendencias(QUESTIONARIOS.dutos, { resp_email: "fulano@", equipamentos: [{ tag: "L", diametro: "0,3", comprimento: "100" }] });
+  assert.ok(d.some((x) => x.campo === "resp_email"));
+  assert.ok(d.some((x) => x.campo === "equipamentos.0.diametro" && x.tipo === "verificar"));
+});
+
+test("textoDoValor mostra complementos (detalhe e outro)", () => {
+  assert.equal(textoDoValor(QUESTIONARIOS.agua, "seg_integracao__detalhe", "3"), "3 dias");
+  assert.equal(textoDoValor(QUESTIONARIOS.agua, "origem_agua__outro", "Represa"), "Represa");
+  assert.equal(textoDoValor(QUESTIONARIOS.agua, "seg_hora_inicio", "7,5"), "07:30");
+});

@@ -34,7 +34,13 @@ export async function lerQuestionariosRevisados(supabase: SupabaseClient, ids: s
     if (q.situacao !== "revisado" || !q.revisao) return { erro: "Só questionários revisados entram na proposta. Libere a revisão antes.", status: 409 };
     out.push({ id: q.id, tipo: q.tipo, revisado_em: q.revisado_em, respostas: q.revisao as Respostas });
   }
-  const local = out.map((q) => (typeof q.respostas.cidade_uf === "string" ? q.respostas.cidade_uf.trim() : "")).find(Boolean) || null;
+  // Um local por proposta (seção 9.1): locais diferentes têm mobilização diferente.
+  const locais = out.map((q) => (typeof q.respostas.cidade_uf === "string" ? q.respostas.cidade_uf.trim() : "")).filter(Boolean);
+  const chave = (l: string) => l.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const distintos = Array.from(new Map(locais.map((l) => [chave(l), l])).values());
+  if (distintos.length > 1)
+    return { erro: `Questionários de locais diferentes (${distintos.join("; ")}): faça uma proposta por local.`, status: 400 };
+  const local = distintos[0] || null;
   return { questionarios: out, local };
 }
 

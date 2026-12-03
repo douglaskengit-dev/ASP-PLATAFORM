@@ -34,6 +34,6 @@ export async function DELETE(req: NextRequest, { params }: { params: { token: st
   const q = await buscarPorToken(params.token);
   if (!q) return naoEncontrado();
   if (!editavelPeloCliente(q.situacao)) return emAnalise();
-  const ok = await removerAnexo(q.id, req.nextUrl.searchParams.get("id"));
+  const ok = await removerAnexo(q.id, req.nextUrl.searchParams.get("id"), { soDoCliente: true });
   return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ erro: "Arquivo não encontrado." }, { status: 404 });
 }

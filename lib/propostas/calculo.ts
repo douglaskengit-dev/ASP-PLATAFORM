@@ -6,7 +6,7 @@
  *
  * Proposta = mobilização + integração (uma vez) + itens serviço × equipamento.
  * Preço de cada item = custo ÷ (1 − impostos − comissão − negociação − margem). */
-import { numeroDe, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
+import { horaDe, numeroDe, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 export type Parametros = Record<string, number>;
 
@@ -68,6 +68,8 @@ export interface ItemCalculado {
   /** O robô faz sentido neste serviço (mostra a opção na tela). */
   usaRobo: boolean;
   equipe: Equipe;
+  /** Equipe antes do ajuste (para a tela saber quando voltou ao padrão). */
+  equipeCalculada: Equipe;
   custos: LinhaCusto[];
   custo: number;
   margemPct: number;
@@ -120,7 +122,7 @@ export function divisorPreco(p: Parametros, margemPct: number) {
  *  (horário longo não aumenta o rendimento da bomba; curto diminui). */
 export function horasPorDia(p: Parametros, r: Respostas): { horas: number; texto: string } {
   const padrao = p.horas_dia || 6;
-  const ini = num(r.seg_hora_inicio), fim = num(r.seg_hora_fim);
+  const ini = horaDe(r.seg_hora_inicio), fim = horaDe(r.seg_hora_fim);
   if (ini != null && fim != null && fim > ini && ini >= 0 && fim <= 24) {
     const janela = fim - ini;
     return janela < padrao
@@ -144,6 +146,14 @@ interface Base {
 const ROTULO_SERV: Record<string, string> = {
   inspecao_visual: "inspeção visual", batimetria: "batimetria", inspecao_costado: "inspeção pontual de costado",
 };
+
+/** Chave estável de cada linha da tabela: a identificação (TAG) do
+ *  equipamento, para o ajuste continuar no mesmo equipamento se a revisão
+ *  tirar ou reordenar linhas. Sem TAG ou com TAG repetida: a posição. */
+export function chavesDasLinhas(linhas: Record<string, string>[]): string[] {
+  const norm = linhas.map((l) => (l.tag || "").trim().toLowerCase().replace(/\s+/g, " "));
+  return norm.map((t, i) => (t && norm.indexOf(t) === norm.lastIndexOf(t) ? `tag=${t}` : `#${i}`));
+}
 
 function tagDe(l: Record<string, string>, item: string, i: number) { return l.tag?.trim() || `${item} ${i + 1}`; }
 
@@ -200,7 +210,8 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
   const avisos: string[] = [];
   const itens: Base[] = [];
   const seg = (p.pct_seguranca_dias ?? 15) / 100;
-  const id = (serv: string, i: number) => `${q.id}:${serv}:${i}`;
+  const chaves = chavesDasLinhas(linhas);
+  const id = (serv: string, i: number) => `${q.id}:${serv}:${chaves[i]}`;
   const base = (serv: string, i: number, l: Record<string, string>, item: string, titulo: string): Pick<Base, "id" | "questionarioId" | "servico" | "titulo" | "equipamento"> =>
     ({ id: id(serv, i), questionarioId: q.id, servico: serv, titulo, equipamento: tagDe(l, item, i) });
   if (!linhas.length) avisos.push("Questionário sem equipamentos na tabela: nenhum item gerado.");
@@ -254,12 +265,12 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
             avisos: [], estimado: false, equipeTipo: "inspecao", usaRobo: false, roboPadrao: false,
           });
         }
-        if (s.includes("limpeza_costado")) itens.push(costado(p, r, q.id, l, i, "limpeza_costado"));
+        if (s.includes("limpeza_costado")) itens.push(costado(p, r, q.id, l, i, "limpeza_costado", chaves[i]));
       });
       break;
     }
     case "costado":
-      linhas.forEach((l, i) => itens.push(costado(p, r, q.id, l, i, "limpeza_costado")));
+      linhas.forEach((l, i) => itens.push(costado(p, r, q.id, l, i, "limpeza_costado", chaves[i])));
       break;
     case "torre": {
       const s = lista(r.servicos);
@@ -280,7 +291,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
           const depende = s.includes("visual_batimetria");
           itens.push({
             ...base("limpeza", i, l, "torre", "Fase 2: limpeza e separação dos resíduos"),
-            dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado || depende, equipeTipo: "limpeza",
+            dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
             usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [],
             opcional: depende, nota: depende ? "Valor revisado após a batimetria." : undefined,
           });
@@ -344,7 +355,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
 }
 
 /** Limpeza de costado com robô (seção 4.1). */
-function costado(p: Parametros, r: Respostas, qid: string, l: Record<string, string>, i: number, serv: string): Base {
+function costado(p: Parametros, r: Respostas, qid: string, l: Record<string, string>, i: number, serv: string, chave: string): Base {
   const faces = lista(r.faces);
   const avisos: string[] = [];
   let estimado = false;
@@ -367,7 +378,7 @@ function costado(p: Parametros, r: Respostas, qid: string, l: Record<string, str
   memoria.push(`Preparação: ${fmt(prep)} dia(s)`);
   const lado = lista(r.lado);
   return {
-    id: `${qid}:${serv}:${i}`, questionarioId: qid, servico: serv,
+    id: `${qid}:${serv}:${chave}`, questionarioId: qid, servico: serv,
     titulo: `Limpeza de ${usar.map((x) => (x === "teto" ? "teto" : "costado")).join(" e ")}${lado.length ? ` (${lado.join(" e ")})` : ""} com robô`,
     equipamento: tagDe(l, "tanque", i), dias: lav + prep, memoria, avisos, estimado,
     equipeTipo: "limpeza", usaRobo: true, roboPadrao: true, fixos: ["costado"],
@@ -437,11 +448,12 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     avisos.push(...g.avisos);
   }
 
-  type Prep = { b: Base; a: AjusteItem; equipe: Equipe; dias: number; ajustado: boolean; opcional: boolean; paralelo: boolean; removido: boolean; robo: boolean };
+  type Prep = { b: Base; a: AjusteItem; equipe: Equipe; equipeCalculada: Equipe; dias: number; ajustado: boolean; opcional: boolean; paralelo: boolean; removido: boolean; robo: boolean };
   const preps: Prep[] = bases.map((b) => {
     const a = aj[b.id] || {};
     const eq = equipePadrao(p, b.equipeTipo);
     if (b.vdt) eq.tecnico_vdt = Math.max(0, Math.round(p.equipe_pig_vdt ?? 2));
+    const equipeCalculada = { ...eq };
     let ajEq = false;
     if (a.equipe) for (const f of FUNCOES) {
       const v = a.equipe[f];
@@ -449,7 +461,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     }
     const { dias } = aplicarAjuste(a);
     return {
-      b, a, equipe: eq, dias: dias ?? b.dias, ajustado: (dias != null && dias !== b.dias) || ajEq || !!a.extras?.length,
+      b, a, equipe: eq, equipeCalculada, dias: dias ?? b.dias, ajustado: (dias != null && dias !== b.dias) || ajEq || !!a.extras?.length,
       opcional: a.opcional ?? !!b.opcional, paralelo: !!a.paralelo, removido: !!a.removido,
       robo: b.usaRobo ? (a.robo ?? b.roboPadrao) : false,
     };
@@ -471,7 +483,18 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   add(cost, linha("equipamentos", "Bomba de alta pressão (por obra)", 1, "obra", p.custo_bomba_alta_pressao ?? 0));
   add(cost, linha("consumo", "Produtos de limpeza do costado (por obra)", 1, "obra", p.custo_produtos_limpeza ?? 0));
 
-  // 3. Itens de serviço com custo e preço.
+  // 3. Equipe que viaja (mobilização e integração): a maior equipe em
+  //    sequência + as equipes em paralelo, só dos itens obrigatórios. A equipe
+  //    a mais de um item opcional tem a viagem cobrada no próprio item.
+  const obrigatorios = ativos.filter((y) => !y.opcional);
+  const equipeViagem = equipeVazia();
+  for (const x of obrigatorios.filter((y) => !y.paralelo)) for (const f of FUNCOES) equipeViagem[f] = Math.max(equipeViagem[f], x.equipe[f]);
+  for (const x of obrigatorios.filter((y) => y.paralelo)) for (const f of FUNCOES) equipeViagem[f] += x.equipe[f];
+  const nViagem = pessoas(equipeViagem);
+  const fx = faixaMobilizacao(p, ent.distanciaKm);
+  const diasMob = aplicarAjuste(aj.mobilizacao).dias ?? fx.dias;
+
+  // 4. Itens de serviço com custo e preço.
   const servicos: ItemCalculado[] = preps.map((x) => {
     const { b, a, equipe, dias } = x;
     const r = resp(x);
@@ -481,38 +504,44 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custos.push(linha("equipamentos", "Gerador (sem energia no local)", dias, "dia", p.custo_gerador ?? 0));
       custos.push(linha("consumo", `Combustível do gerador (${fmt(p.consumo_gerador ?? 0)} L/dia)`, r2(dias * (p.consumo_gerador ?? 0)), "L", p.custo_combustivel_gerador ?? 0));
     }
+    if (x.opcional && !x.removido) {
+      const extra = equipeVazia();
+      for (const f of FUNCOES) extra[f] = x.paralelo ? equipe[f] : Math.max(0, equipe[f] - equipeViagem[f]);
+      const n = pessoas(extra);
+      if (n && diasMob) {
+        custos.push(...custosEquipe(p, extra, diasMob, true));
+        custos.push(fx.aereo
+          ? linha("transporte", `Aéreo da equipe deste item (${n} pessoa(s))`, n, "pessoa", p.custo_aereo ?? 0)
+          : linha("transporte", "Veículo da equipe deste item (viagem)", veiculos(n) * diasMob, "dia", (p.custo_veiculo ?? 0) + (p.custo_combustivel_viagem ?? 0)));
+      }
+    }
     for (const c of b.consumo || []) custos.push({ ...c, total: r2(c.qtd * c.unitario) });
     custos.push(...(fixos.get(x) || []));
     for (const e of aplicarAjuste(a).extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
     const { custo, preco } = precificar(p, custos, margemPct);
     const memoria = [...b.memoria, `Total: ${b.dias} dia(s) de serviço`];
+    const avisosItem = [...b.avisos];
+    if (divisorPreco(p, margemPct) <= 0.05) avisosItem.push("Margem alta demais para os impostos e comissões atuais: preço impossível.");
     if (dias !== b.dias) memoria.push(`Ajustado pelo Comercial para ${fmt(dias)} dia(s)${a.justificativa ? `: ${a.justificativa}` : ""}`);
     return {
       id: b.id, tipo: "servico", questionarioId: b.questionarioId, servico: b.servico, titulo: b.titulo, equipamento: b.equipamento,
-      diasCalculados: b.dias, dias, memoria, avisos: b.avisos, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
-      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota,
+      diasCalculados: b.dias, dias, memoria, avisos: avisosItem, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
+      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota,
     };
   });
-
-  // 4. Equipe que viaja: a maior equipe em sequência + as equipes em paralelo.
-  const equipeViagem = equipeVazia();
-  for (const x of ativos.filter((y) => !y.paralelo)) for (const f of FUNCOES) equipeViagem[f] = Math.max(equipeViagem[f], x.equipe[f]);
-  for (const x of ativos.filter((y) => y.paralelo)) for (const f of FUNCOES) equipeViagem[f] += x.equipe[f];
-  const nViagem = pessoas(equipeViagem);
 
   // 5. Mobilização (uma vez).
   const mobItens: ItemCalculado[] = [];
   if (ativos.length) {
-    const fx = faixaMobilizacao(p, ent.distanciaKm);
     const a = aj.mobilizacao || {};
     const { dias: dAj, extras } = aplicarAjuste(a);
-    const dias = dAj ?? fx.dias;
+    const dias = diasMob;
     const custos: LinhaCusto[] = [...custosEquipe(p, equipeViagem, dias, true)];
     if (fx.aereo) {
       custos.push(linha("transporte", `Aéreo ida e volta (${nViagem} pessoa(s))`, nViagem, "pessoa", p.custo_aereo ?? 0));
       custos.push(linha("transporte", "Translado aeroporto", 1, "viagem", p.custo_translado ?? 0));
-    } else {
+    } else if (nViagem) {
       const v = veiculos(nViagem);
       custos.push(linha("transporte", `Veículo (${v})`, v * dias, "dia", p.custo_veiculo ?? 0));
       custos.push(linha("transporte", "Combustível de viagem", v * dias, "dia", p.custo_combustivel_viagem ?? 0));
@@ -526,7 +555,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     mobItens.push({
       id: "mobilizacao", tipo: "mobilizacao", titulo: "Mobilização e desmobilização", diasCalculados: fx.dias, dias, memoria,
       avisos: fx.estimado ? ["Informe a distância da base até o local."] : [], estimado: fx.estimado, opcional: false, paralelo: false,
-      removido: false, robo: false, usaRobo: false, equipe: equipeViagem, custos, custo, margemPct, preco,
+      removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos, custo, margemPct, preco,
       ajustado: (dAj != null && dAj !== fx.dias) || extras.length > 0,
     });
 
@@ -534,23 +563,23 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     let dInt = 0, intEstimada = false;
     for (const q of ent.questionarios) {
       if (q.respostas?.seg_integracao !== "sim") continue;
-      const n = num(q.respostas.seg_integracao__detalhe);
+      const n = num(q.respostas.seg_integracao__detalhe) ?? num(String(q.respostas.seg_integracao__detalhe || "").replace(/[^\d,.]/g, ""));
       if (n == null || n <= 0) { intEstimada = true; dInt = Math.max(dInt, 1); } else dInt = Math.max(dInt, Math.ceil(n));
     }
     const ai = aj.integracao || {};
     const { dias: diAj, extras: exI } = aplicarAjuste(ai);
     const diasI = diAj ?? dInt;
-    if (diasI > 0 || exI.length) {
+    {
       const custosI: LinhaCusto[] = [...custosCampo(p, equipeViagem, diasI)];
       for (const e of exI) custosI.push(linha("outros", e.descricao, 1, "un.", e.valor));
       const mI = ai.margem != null && Number.isFinite(ai.margem) ? ai.margem : margemPadrao;
       const pr = precificar(p, custosI, mI);
-      const memI = [dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração"];
+      const memI = [dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe dias se for preciso)"];
       if (diAj != null && diAj !== dInt) memI.push(`Ajustado pelo Comercial para ${fmt(diAj)} dia(s)${ai.justificativa ? `: ${ai.justificativa}` : ""}`);
       mobItens.push({
         id: "integracao", tipo: "integracao", titulo: "Integração de segurança", diasCalculados: dInt, dias: diasI, memoria: memI,
         avisos: intEstimada ? ["Duração da integração não informada."] : [], estimado: intEstimada, opcional: false, paralelo: false,
-        removido: false, robo: false, usaRobo: false, equipe: equipeViagem, custos: custosI, custo: pr.custo, margemPct: mI, preco: pr.preco,
+        removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos: custosI, custo: pr.custo, margemPct: mI, preco: pr.preco,
         ajustado: (diAj != null && diAj !== dInt) || exI.length > 0,
       });
     }
@@ -560,7 +589,13 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   const validos = itens.filter((i) => !i.removido);
   const principais = validos.filter((i) => !i.opcional);
   const soma = (l: ItemCalculado[], k: "custo" | "preco") => r2(l.reduce((s, i) => s + i[k], 0));
-  const prazo = (l: ItemCalculado[]) => l.filter((i) => !i.paralelo).reduce((s, i) => s + i.dias, 0);
+  /** Mobilização + integração + o maior entre a sequência e cada item em paralelo. */
+  const prazo = (l: ItemCalculado[]) => {
+    const fixo = l.filter((i) => i.tipo !== "servico").reduce((s, i) => s + i.dias, 0);
+    const serv = l.filter((i) => i.tipo === "servico");
+    const seq = serv.filter((i) => !i.paralelo).reduce((s, i) => s + i.dias, 0);
+    return fixo + Math.max(seq, ...serv.filter((i) => i.paralelo).map((i) => i.dias));
+  };
   const preco = soma(principais, "preco"), custo = soma(principais, "custo");
   const pc = (k: string) => (p[k] ?? 0) / 100;
   const impostos = r2(preco * pc("pct_impostos")), comissao = r2(preco * pc("pct_comissao")), negociacao = r2(preco * pc("pct_negociacao"));
@@ -570,7 +605,8 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
 
   if (divisorPreco(p, margemPadrao) <= 0) avisos.push("Impostos, comissão, negociação e margem somam 100% ou mais: preço impossível.");
   if (!servicos.length) avisos.push("Nenhum item de serviço: confira os serviços marcados e a tabela de equipamentos.");
-  const estimado = validos.some((i) => i.estimado);
+  else if (!principais.some((i) => i.tipo === "servico")) avisos.push("Todos os itens estão opcionais ou removidos: o total principal fica só com mobilização e integração.");
+  const estimado = principais.some((i) => i.estimado);
 
   return {
     itens,

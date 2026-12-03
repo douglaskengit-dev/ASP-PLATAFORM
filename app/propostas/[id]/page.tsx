@@ -12,7 +12,7 @@ import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
   calcularProposta, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas,
-  type AjusteItem, type Ajustes, type GrupoCusto, type ItemCalculado, type Parametros,
+  type AjusteItem, type Ajustes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
@@ -56,6 +56,11 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setAjustes(x.ajustes || {}); setSujo(false);
   }, [params.id]);
   useEffect(() => { carregar(); }, [carregar]);
+  useEffect(() => {
+    if (!ok) return;
+    const x = window.setTimeout(() => setOk(null), 5000);
+    return () => window.clearTimeout(x);
+  }, [ok]);
 
   useEffect(() => {
     const aviso = (e: BeforeUnloadEvent) => { if (sujo) { e.preventDefault(); e.returnValue = ""; } };
@@ -91,6 +96,12 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setErro(null); setOk(null);
     if (km != null && Number.isNaN(km)) return setErro("Distância inválida.");
     if (margemNum == null || Number.isNaN(margemNum)) return setErro("Informe a margem.");
+    const semJust = res.itens.find((i) => ajusteMudaCalculo(ajustes[i.id] || {}) && !ajustes[i.id]?.justificativa?.trim());
+    if (semJust) {
+      setAberto(semJust.id);
+      window.setTimeout(() => document.getElementById(`just-${semJust.id}`)?.focus(), 50);
+      return setErro(`Escreva a justificativa do ajuste em "${semJust.titulo}".`);
+    }
     const v = validarAjustes(ajustes, new Set(res.itens.map((i) => i.id)));
     if ("erro" in v) return setErro(v.erro);
     setOcupado(true);
@@ -132,14 +143,18 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     <div className="page-larga" style={{ paddingBottom: editavel && sujo ? 110 : undefined }}>
       <p style={{ margin: "0 0 6px" }}><Link href="/propostas">← Propostas</Link></p>
       {editavel ? (
-        <input value={titulo} maxLength={200} onChange={(e) => { setTitulo(e.target.value); setSujo(true); }}
-          style={{ fontSize: 20, fontWeight: 700, width: "100%", marginBottom: 4 }} aria-label="Título da proposta" />
+        <label style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 4 }}>
+          <span className="detalhe">Título da proposta</span>
+          <input value={titulo} maxLength={200} onChange={(e) => { setTitulo(e.target.value); setSujo(true); }}
+            style={{ fontSize: 20, fontWeight: 700, width: "100%" }} />
+        </label>
       ) : <h1 style={{ fontSize: 22, margin: "0 0 4px" }}>{p.titulo}</h1>}
       <p className="detalhe" style={{ margin: "0 0 14px" }}>
-        <strong>{ROTULO_SITUACAO_PROPOSTA[p.situacao]}</strong> · {p.cliente || "Cliente"}
+        <Etiqueta cor={p.situacao === "rascunho" ? "var(--texto-suave)" : "var(--primaria)"}>{ROTULO_SITUACAO_PROPOSTA[p.situacao]}</Etiqueta>{" "}{p.cliente || "Cliente"}
         {" · "}{p.questionarios.map((q) => QUESTIONARIOS[q.tipo]?.titulo || q.tipo).join(", ")}
         {" · "}atualizada em {new Date(p.atualizado_em).toLocaleString("pt-BR")}{p.atualizado_por ? ` por ${p.atualizado_por}` : ""}
       </p>
+      {!editavel && <p className="card" style={{ padding: "10px 16px", borderLeft: "4px solid var(--primaria)", margin: "0 0 12px" }}>Somente leitura: a proposta não está mais em rascunho.</p>}
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
 
@@ -169,7 +184,33 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         </details>
       )}
 
-      {/* Dados gerais e totais */}
+      {/* Totais */}
+      <div className="card">
+        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "baseline" }}>
+          <div><span className="detalhe">Preço</span><div style={{ fontSize: 26, fontWeight: 800 }}>{R$(t.preco)}</div></div>
+          {t.precoComOpcionais !== t.preco && <div><span className="detalhe">Com opcionais</span><div style={{ fontSize: 18, fontWeight: 700 }}>{R$(t.precoComOpcionais)}</div></div>}
+          <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{t.prazoDias} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${t.prazoComOpcionais} com opcionais)` : ""}</div></div>
+          <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.abaixoMinimo ? "var(--perigo)" : "var(--sucesso)" }}>{t.abaixoMinimo ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
+        </div>
+        <table style={{ marginTop: 12, borderCollapse: "collapse", fontSize: 14 }}>
+          <caption className="detalhe" style={{ textAlign: "left", paddingBottom: 4 }}>Composição do preço</caption>
+          <thead>
+            <tr className="detalhe" style={{ textAlign: "left" }}><th style={{ fontWeight: 600 }}>Parte</th><th style={{ textAlign: "right", padding: "0 12px", fontWeight: 600 }}>Valor</th><th style={{ textAlign: "right", fontWeight: 600 }}>% do preço</th></tr>
+          </thead>
+          <tbody>
+            {([["Custo operacional", t.custo], ["Impostos", t.impostos], ["Comissão", t.comissao], ["Negociação", t.negociacao], ["Margem", t.margem]] as [string, number][]).map(([r, v]) => (
+              <tr key={r}><td style={{ padding: "2px 16px 2px 0" }}>{r}</td><td style={{ textAlign: "right", padding: "2px 12px" }}>{R$(v)}</td>
+                <td className="detalhe" style={{ textAlign: "right" }}>{t.preco ? pct(Math.round((v / t.preco) * 10000) / 100) : "—"}</td></tr>
+            ))}
+            <tr style={{ borderTop: "1px solid var(--borda)", fontWeight: 700 }}><td style={{ padding: "4px 16px 2px 0" }}>Preço</td><td style={{ textAlign: "right", padding: "4px 12px 2px" }}>{R$(t.preco)}</td><td style={{ textAlign: "right" }}>100%</td></tr>
+          </tbody>
+        </table>
+        {t.abaixoMinimo && <p role="alert" style={{ color: "var(--perigo)", fontWeight: 600, margin: "10px 0 0" }}>⚠ Margem abaixo de {pct(t.margemMinima)}: a proposta vai precisar de aprovação da Gerência.</p>}
+        {res.estimado && <p style={{ color: "var(--pendente)", fontWeight: 600, margin: "6px 0 0" }}>⚠ Estimada: há dados em branco no questionário (veja os avisos dos itens).</p>}
+        {res.avisos.map((a, i) => <p key={i} className="detalhe" style={{ color: "var(--pendente)", margin: "4px 0 0" }}>⚠ {a}</p>)}
+      </div>
+
+      {/* Dados gerais */}
       <div className="card" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, alignItems: "end" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span className="detalhe">Local (cidade/UF)</span>
@@ -185,36 +226,17 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         </label>
       </div>
 
-      <div className="card">
-        <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "baseline" }}>
-          <div><span className="detalhe">Preço</span><div style={{ fontSize: 26, fontWeight: 800 }}>{R$(t.preco)}</div></div>
-          {t.precoComOpcionais !== t.preco && <div><span className="detalhe">Com opcionais</span><div style={{ fontSize: 18, fontWeight: 700 }}>{R$(t.precoComOpcionais)}</div></div>}
-          <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{t.prazoDias} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${t.prazoComOpcionais} com opcionais)` : ""}</div></div>
-          <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.abaixoMinimo ? "var(--perigo)" : "var(--sucesso)" }}>{pct(t.margemPct)}</div></div>
-        </div>
-        <table style={{ marginTop: 12, borderCollapse: "collapse", fontSize: 14 }}>
-          <tbody>
-            {([["Custo operacional", t.custo], ["Impostos", t.impostos], ["Comissão", t.comissao], ["Negociação", t.negociacao], ["Margem", t.margem]] as [string, number][]).map(([r, v]) => (
-              <tr key={r}><td style={{ padding: "2px 16px 2px 0" }}>{r}</td><td style={{ textAlign: "right", padding: "2px 12px" }}>{R$(v)}</td>
-                <td className="detalhe" style={{ textAlign: "right" }}>{t.preco ? pct(Math.round((v / t.preco) * 10000) / 100) : "—"}</td></tr>
-            ))}
-          </tbody>
-        </table>
-        {t.abaixoMinimo && <p style={{ color: "var(--perigo)", fontWeight: 600, margin: "10px 0 0" }}>Margem abaixo de {pct(t.margemMinima)}: a proposta vai precisar de aprovação da Gerência.</p>}
-        {res.estimado && <p style={{ color: "var(--pendente)", fontWeight: 600, margin: "6px 0 0" }}>Estimada: há dados em branco no questionário (veja os avisos dos itens).</p>}
-        {res.avisos.map((a, i) => <p key={i} className="detalhe" style={{ color: "var(--pendente)", margin: "4px 0 0" }}>⚠ {a}</p>)}
-      </div>
-
       {/* Itens */}
       <div className="card" style={{ padding: 0, overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
           <thead>
             <tr style={{ textAlign: "left", borderBottom: "1px solid var(--borda)" }}>
-              <th style={{ padding: "10px 12px" }}>Item</th><th>Dias</th><th>Equipe</th><th style={{ textAlign: "right" }}>Custo</th>
+              <th style={{ padding: "10px 12px" }}>Item <span className="detalhe" style={{ fontWeight: 400 }}>(abra para ver detalhes e ajustar)</span></th><th>Dias</th><th>Equipe</th><th style={{ textAlign: "right" }}>Custo</th>
               <th style={{ textAlign: "right" }}>Preço</th><th style={{ textAlign: "right", paddingRight: 12 }}>Margem</th>
             </tr>
           </thead>
           <tbody>
+            {res.itens.length === 0 && <tr><td colSpan={6} className="vazio" style={{ padding: 16 }}>Nenhum serviço calculado: confira se os questionários têm equipamentos informados.</td></tr>}
             {res.itens.map((i) => (
               <LinhaItem key={i.id} i={i} aj={ajustes[i.id] || {}} aberto={aberto === i.id} editavel={!!editavel} margemMinima={t.margemMinima}
                 onAbrir={() => setAberto(aberto === i.id ? null : i.id)} onMudar={(patch) => mudar(i.id, patch)} />
@@ -224,7 +246,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       </div>
 
       {editavel && (
-        <p style={{ marginTop: 8 }}><button type="button" className="btn-doc" onClick={excluir}>Excluir rascunho</button></p>
+        <p style={{ marginTop: 24, textAlign: "right" }}><button type="button" className="btn-sec btn-perigo" disabled={ocupado} onClick={excluir}>Excluir rascunho</button></p>
       )}
 
       {editavel && sujo && (
@@ -233,7 +255,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
             <span className="detalhe" role="status" style={{ marginRight: "auto" }}>
               {erro ? <span className="erro-texto">{erro}</span> : <>Alterações não salvas · preço {R$(t.preco)}</>}
             </span>
-            <button type="button" className="btn-doc" disabled={ocupado} onClick={() => carregar()}>Descartar</button>
+            <button type="button" className="btn-doc" disabled={ocupado} onClick={() => { if (confirm("Descartar as alterações não salvas?")) carregar(); }}>Descartar</button>
             <button type="button" className="btn-azul" disabled={ocupado} onClick={salvar}>{ocupado ? "Salvando…" : "Salvar"}</button>
           </div>
         </div>
@@ -250,11 +272,20 @@ function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: 
   const grupos = Array.from(new Set(i.custos.map((c) => c.grupo))) as GrupoCusto[];
   const precisaJust = ajusteMudaCalculo(aj) && !aj.justificativa?.trim();
   const num = (s: string) => { const n = lerNumeroDecimal(s); return n == null || Number.isNaN(n) ? null : n; };
+  // Igual ao calculado: tira o ajuste daquela função (não conta como ajuste).
+  const mudarEquipe = (f: Funcao, n: number) => {
+    const eq: Partial<Record<Funcao, number>> = { ...(aj.equipe || {}) };
+    if (n === i.equipeCalculada[f]) delete eq[f]; else eq[f] = n;
+    onMudar({ equipe: Object.keys(eq).length ? eq : null });
+  };
   return (
     <>
       <tr style={{ borderTop: "1px solid var(--borda)", opacity: apagado ? 0.5 : 1, cursor: "pointer" }} onClick={onAbrir}>
         <td style={{ padding: "10px 12px" }}>
-          <span style={{ fontWeight: 700, textDecoration: apagado ? "line-through" : undefined }}>{aberto ? "▾" : "▸"} {i.titulo}</span>
+          <button type="button" aria-expanded={aberto} aria-controls={`det-${i.id}`} onClick={(e) => { e.stopPropagation(); onAbrir(); }}
+            style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "inherit", cursor: "pointer", fontWeight: 700, textAlign: "left", textDecoration: apagado ? "line-through" : undefined }}>
+            {aberto ? "▾" : "▸"} {i.titulo}
+          </button>
           {i.equipamento && <span className="detalhe"> — {i.equipamento}</span>}
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
             {i.opcional && <Etiqueta cor="var(--primaria)">opcional</Etiqueta>}
@@ -270,15 +301,16 @@ function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: 
         <td>{pessoas(i.equipe)}</td>
         <td style={{ textAlign: "right" }}>{R$(i.custo)}</td>
         <td style={{ textAlign: "right", fontWeight: 700 }}>{R$(i.preco)}</td>
-        <td style={{ textAlign: "right", paddingRight: 12, color: i.margemPct < margemMinima ? "var(--perigo)" : undefined }}>{pct(i.margemPct)}</td>
+        <td style={{ textAlign: "right", paddingRight: 12, color: i.margemPct < margemMinima ? "var(--perigo)" : undefined }}>{i.margemPct < margemMinima ? "⚠ " : ""}{pct(i.margemPct)}</td>
       </tr>
       {aberto && (
-        <tr>
+        <tr id={`det-${i.id}`}>
           <td colSpan={6} style={{ padding: "4px 16px 16px", background: "var(--bg-suave, transparent)" }}>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 18 }}>
               <div>
                 <h3 style={{ fontSize: 14, margin: "8px 0 4px" }}>Memória de cálculo</h3>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>{i.memoria.map((m, k) => <li key={k}>{m}</li>)}</ul>
+                <p className="detalhe" style={{ margin: "4px 0 0", fontSize: 12 }}>⌈ ⌉ = arredondado para cima · × 1,15 = folga de segurança de 15% nos dias calculados pela produtividade</p>
                 {i.avisos.map((a, k) => <p key={k} className="detalhe" style={{ color: "var(--pendente)", margin: "4px 0 0" }}>⚠ {a}</p>)}
                 <h3 style={{ fontSize: 14, margin: "12px 0 4px" }}>Custos</h3>
                 <table style={{ borderCollapse: "collapse", fontSize: 13, width: "100%" }}>
@@ -321,17 +353,23 @@ function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: 
                         onBlur={(e) => onMudar({ margem: num(e.target.value) })} />
                     </label>
                     {i.tipo === "servico" && FUNCOES.map((f) => (
-                      <label key={f} style={{ display: "flex", flexDirection: "column", gap: 2, width: 96 }}>
-                        <span className="detalhe">{ROTULO_FUNCAO[f]}</span>
-                        <input type="number" min={0} max={50} value={i.equipe[f]}
-                          onChange={(e) => onMudar({ equipe: { ...(aj.equipe || {}), [f]: Number(e.target.value) || 0 } })} />
-                      </label>
+                      <div key={f} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span className="detalhe">{ROTULO_FUNCAO[f]}{i.equipe[f] !== i.equipeCalculada[f] ? ` (calc. ${i.equipeCalculada[f]})` : ""}</span>
+                        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <button type="button" className="btn-doc btn-sm" aria-label={`Menos ${ROTULO_FUNCAO[f]}`} disabled={i.equipe[f] <= 0}
+                            onClick={() => mudarEquipe(f, i.equipe[f] - 1)}>−</button>
+                          <span style={{ minWidth: 22, textAlign: "center", fontWeight: 700 }} aria-live="polite">{i.equipe[f]}</span>
+                          <button type="button" className="btn-doc btn-sm" aria-label={`Mais ${ROTULO_FUNCAO[f]}`} disabled={i.equipe[f] >= 50}
+                            onClick={() => mudarEquipe(f, i.equipe[f] + 1)}>+</button>
+                        </span>
+                      </div>
                     ))}
                   </div>
                   <Extras extras={aj.extras || []} onMudar={(extras) => onMudar({ extras: extras.length ? extras : undefined })} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
                     <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, equipe, margem e custos extras)" : ""}</span>
-                    <input value={aj.justificativa || ""} maxLength={500} onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
+                    <input id={`just-${i.id}`} value={aj.justificativa || ""} maxLength={500} aria-invalid={precisaJust || undefined}
+                      placeholder="Ex.: cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
                   </label>
                   {Object.keys(aj).length > 0 && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
@@ -350,7 +388,7 @@ function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: 
 }
 
 function Etiqueta({ cor, children }: { cor: string; children: React.ReactNode }) {
-  return <span style={{ fontSize: 11, fontWeight: 700, color: cor, border: `1px solid ${cor}`, borderRadius: 8, padding: "0 6px" }}>{children}</span>;
+  return <span style={{ fontSize: 12, fontWeight: 700, color: cor, border: `1px solid ${cor}`, borderRadius: 8, padding: "0 6px", whiteSpace: "nowrap" }}>{children}</span>;
 }
 
 function Caixa({ rotulo, v, on }: { rotulo: string; v: boolean; on: (b: boolean) => void }) {

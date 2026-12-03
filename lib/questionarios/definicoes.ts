@@ -10,93 +10,159 @@
  *   escolha (única)                     → string               (+ `${id}__outro` se houver "Outro")
  *   escolha (múltipla)                  → string[]             (+ `${id}__outro`)
  *   tabela                              → { [coluna]: string }[]
+ *
+ * Ids de campo, de coluna e valores de opção são usados no cálculo e nas
+ * respostas já gravadas: mude só rótulos, ajudas e exemplos.
  */
 
 export type TipoQuestionario = "agua" | "produto" | "dutos" | "pig" | "raspador" | "torre" | "costado";
 
 export interface Opcao { valor: string; rotulo: string }
+/** Mostra o campo só quando outro campo tem este valor (ou inclui, se for lista). */
+export interface Condicao { campo: string; valor: string }
 interface Base {
   id: string;
   rotulo: string;
   ajuda?: string;
+  /** Exemplo dentro do campo vazio. */
+  exemplo?: string;
   /** Usado no cálculo da proposta: em branco vira pendência na revisão. */
   calculo?: boolean;
+  /** Basta uma condição valer (ou). Sem condição: sempre visível. */
+  mostrarSe?: Condicao[];
+  /** Teclado e preenchimento automático do navegador. */
+  entrada?: "email" | "tel" | "nome" | "empresa";
 }
 export type Campo =
   | (Base & { tipo: "texto" | "textoLongo" | "data" })
-  | (Base & { tipo: "numero"; unidade: string })
-  | (Base & { tipo: "simnao"; detalhe?: { rotulo: string; unidade?: string; numero?: boolean } })
+  | (Base & { tipo: "numero"; unidade: string; hora?: boolean })
+  | (Base & { tipo: "simnao"; detalhe?: { rotulo: string; unidade?: string; numero?: boolean; quando?: "sim" | "nao" } })
   | (Base & { tipo: "escolha"; opcoes: Opcao[]; multipla?: boolean; outro?: boolean })
   | (Base & { tipo: "tabela"; item: string; colunas: Coluna[]; minimo?: number });
+interface BaseColuna {
+  id: string; rotulo: string; calculo?: boolean; exemplo?: string;
+  /** Só aparece quando a coluna indicada tem (ou, com `nao`, não tem) o valor. */
+  mostrarSe?: { coluna: string; valor: string; nao?: boolean };
+}
 export type Coluna =
-  | { id: string; rotulo: string; tipo: "texto"; calculo?: boolean }
-  | { id: string; rotulo: string; tipo: "numero"; unidade: string; calculo?: boolean }
-  | { id: string; rotulo: string; tipo: "escolha"; opcoes: Opcao[]; calculo?: boolean };
+  | (BaseColuna & { tipo: "texto" })
+  | (BaseColuna & { tipo: "numero"; unidade: string })
+  | (BaseColuna & { tipo: "escolha"; opcoes: Opcao[] });
 
 export interface Secao { titulo: string; descricao?: string; campos: Campo[] }
 export interface DefinicaoQuestionario {
   tipo: TipoQuestionario; titulo: string; nota?: string; secoes: Secao[];
-  /** O que pedir ao cliente como anexo (fotos, desenhos). */
+  /** O que pedir em "Fotos e desenhos" (anexos). */
   anexos: string[];
 }
 
 export type Valor = string | string[] | Record<string, string>[];
 export type Respostas = Record<string, Valor>;
 
+/** O campo aparece com estas respostas? */
+export function campoVisivel(c: Pick<Base, "mostrarSe">, r: Respostas): boolean {
+  if (!c.mostrarSe?.length) return true;
+  return c.mostrarSe.some((k) => {
+    const v = r[k.campo];
+    return Array.isArray(v) ? (v as unknown[]).includes(k.valor) : v === k.valor;
+  });
+}
+/** A coluna aparece nesta linha da tabela? */
+export function colunaVisivel(col: Pick<BaseColuna, "mostrarSe">, linha: Record<string, string>): boolean {
+  if (!col.mostrarSe) return true;
+  const igual = (linha[col.mostrarSe.coluna] || "") === col.mostrarSe.valor;
+  return col.mostrarSe.nao ? !igual : igual;
+}
+
 const op = (...v: [string, string][]): Opcao[] => v.map(([valor, rotulo]) => ({ valor, rotulo }));
-const FORMATO = op(["circular", "Circular"], ["retangular", "Retangular"]);
+const FORMATO = op(["circular", "Circular (cilíndrico)"], ["retangular", "Retangular (caixa)"]);
 const SN = op(["sim", "Sim"], ["nao", "Não"]);
+const SO_RETANGULAR = { coluna: "formato", valor: "retangular" };
+const SO_CIRCULAR = { coluna: "formato", valor: "retangular", nao: true };
+const AREA_CLASSIFICADA_AJUDA = "Área onde pode haver gás ou vapor inflamável e só entram equipamentos à prova de explosão. Na dúvida, pergunte à segurança do trabalho.";
 
 // ── Blocos comuns ────────────────────────────────────────────────────────────
 
 const CLIENTE: Secao = {
   titulo: "Empresa e local",
   campos: [
-    { id: "empresa", tipo: "texto", rotulo: "Nome da empresa", calculo: true },
-    { id: "cnpj", tipo: "texto", rotulo: "CNPJ" },
-    { id: "cidade_uf", tipo: "texto", rotulo: "Cidade / UF do local do serviço", ajuda: "Ex.: Paulínia / SP", calculo: true },
-    { id: "endereco", tipo: "texto", rotulo: "Endereço ou unidade" },
+    { id: "empresa", tipo: "texto", rotulo: "Nome da empresa", calculo: true, entrada: "empresa" },
+    { id: "cnpj", tipo: "texto", rotulo: "CNPJ", ajuda: "Opcional.", exemplo: "00.000.000/0000-00" },
+    { id: "cidade_uf", tipo: "texto", rotulo: "Cidade e estado onde o serviço será feito", calculo: true,
+      ajuda: "Usamos para calcular o deslocamento da equipe.", exemplo: "Ex.: Paulínia / SP" },
+    { id: "endereco", tipo: "texto", rotulo: "Endereço ou nome da unidade", exemplo: "Ex.: Av. das Indústrias, 500 – Unidade 2" },
   ],
 };
 
-const SEGURANCA: (opts?: { semAreaClassificada?: boolean }) => Secao = (o = {}) => ({
-  titulo: "Segurança e acesso ao local",
-  descricao: "Estas informações definem o prazo e o custo da mobilização.",
+const RESPONSAVEL: Secao = {
+  titulo: "Quem está preenchendo",
+  descricao: "Para a ASP tirar dúvidas e enviar a proposta.",
   campos: [
-    { id: "seg_integracao", tipo: "simnao", rotulo: "É exigida integração de segurança para a equipe?", calculo: true,
-      detalhe: { rotulo: "Duração", unidade: "dias", numero: true } },
-    { id: "seg_documentos", tipo: "textoLongo", rotulo: "Treinamentos, exames ou documentos exigidos", ajuda: "ASO, NR-33, NR-35, NR-10, outros" },
-    { id: "seg_confinado", tipo: "simnao", rotulo: "O serviço envolve espaço confinado (NR-33)?" },
-    { id: "seg_pt_cliente", tipo: "simnao", rotulo: "A permissão de trabalho (PT) é emitida pelo cliente?" },
-    ...(o.semAreaClassificada ? [] : [{ id: "seg_area_classificada", tipo: "simnao", rotulo: "O equipamento está em área classificada?",
-      detalhe: { rotulo: "Classificação" } } as Campo]),
-    { id: "seg_hora_inicio", tipo: "numero", rotulo: "Horário de trabalho permitido: início", unidade: "h", calculo: true },
-    { id: "seg_hora_fim", tipo: "numero", rotulo: "Horário de trabalho permitido: fim", unidade: "h", calculo: true },
-    { id: "seg_dias_extras", tipo: "escolha", rotulo: "Também é possível trabalhar", multipla: true,
-      opcoes: op(["sabado", "Sábado"], ["domingo", "Domingo"], ["noturno", "Noturno"]) },
-    { id: "seg_energia", tipo: "simnao", rotulo: "Há energia elétrica disponível perto do equipamento?", calculo: true,
-      detalhe: { rotulo: "Tensão", unidade: "V" } },
-    { id: "seg_agua", tipo: "simnao", rotulo: "Há ponto de água disponível para a limpeza?", calculo: true },
-    { id: "seg_banheiro", tipo: "simnao", rotulo: "Há banheiro e vestiário para a equipe?", calculo: true },
-    { id: "seg_apoio", tipo: "simnao", rotulo: "Há área para apoio e guarda dos equipamentos?" },
-    { id: "seg_caminhao", tipo: "simnao", rotulo: "Caminhão consegue chegar até o equipamento?" },
-    { id: "seg_guindaste", tipo: "simnao", rotulo: "Será preciso guindaste ou munck?" },
-    { id: "seg_observacoes", tipo: "textoLongo", rotulo: "Outras exigências ou observações de segurança" },
+    { id: "resp_nome", tipo: "texto", rotulo: "Seu nome", calculo: true, entrada: "nome" },
+    { id: "resp_cargo", tipo: "texto", rotulo: "Seu cargo", exemplo: "Ex.: Supervisor de manutenção" },
+    { id: "resp_email", tipo: "texto", rotulo: "Seu e-mail", calculo: true, entrada: "email", exemplo: "nome@empresa.com.br" },
+    { id: "resp_telefone", tipo: "texto", rotulo: "Telefone ou WhatsApp", entrada: "tel", exemplo: "(11) 90000-0000" },
+  ],
+};
+
+const SEGURANCA = (o: { semAreaClassificada?: boolean } = {}): Secao => ({
+  titulo: "Regras de segurança e horário",
+  descricao: "Definem o prazo e a preparação da equipe.",
+  campos: [
+    { id: "seg_integracao", tipo: "simnao", rotulo: "A equipe da ASP precisa fazer integração de segurança antes de começar?", calculo: true,
+      ajuda: "Integração: treinamento de segurança que a sua empresa dá a prestadores de serviço.",
+      detalhe: { rotulo: "Quantos dias dura", unidade: "dias", numero: true } },
+    { id: "seg_documentos", tipo: "textoLongo", rotulo: "Quais treinamentos, exames ou documentos a equipe precisa apresentar?",
+      ajuda: "Ex.: ASO (atestado de saúde), NR-33 (espaço confinado), NR-35 (trabalho em altura), NR-10 (eletricidade). Na dúvida, deixe em branco." },
+    { id: "seg_confinado", tipo: "simnao", rotulo: "O trabalho será feito dentro de um espaço confinado?",
+      ajuda: "Local fechado, com entrada e saída limitadas e pouca ventilação, como o interior de um tanque (norma NR-33)." },
+    { id: "seg_pt_cliente", tipo: "simnao", rotulo: "A sua empresa é quem emite a Permissão de Trabalho (PT)?",
+      ajuda: "PT: autorização por escrito, liberada a cada dia ou turno, para começar o serviço." },
+    ...(o.semAreaClassificada ? [] : [{ id: "seg_area_classificada", tipo: "simnao", rotulo: "O equipamento fica em área com risco de explosão (área classificada)?",
+      ajuda: AREA_CLASSIFICADA_AJUDA, detalhe: { rotulo: "Qual a classificação (ex.: Zona 1)" } } as Campo]),
+    { id: "seg_hora_inicio", tipo: "numero", rotulo: "A equipe pode trabalhar a partir de", unidade: "h", hora: true, calculo: true,
+      ajuda: "Horário em que a equipe pode estar trabalhando no local." },
+    { id: "seg_hora_fim", tipo: "numero", rotulo: "Até", unidade: "h", hora: true, calculo: true },
+    { id: "seg_dias_extras", tipo: "escolha", rotulo: "Além de segunda a sexta, a equipe também pode trabalhar:", multipla: true,
+      ajuda: "Marque todos os permitidos. Deixe em branco se for só em dias úteis.",
+      opcoes: op(["sabado", "Aos sábados"], ["domingo", "Aos domingos"], ["noturno", "À noite"]) },
+    { id: "seg_observacoes", tipo: "textoLongo", rotulo: "Alguma outra regra de segurança do local?",
+      exemplo: "Ex.: detector de gás obrigatório, acompanhante da empresa…" },
   ],
 });
 
-const RESPONSAVEL: Secao = {
-  titulo: "Responsável pelo preenchimento",
+const ESTRUTURA: Secao = {
+  titulo: "Estrutura disponível no local",
+  descricao: "Se algo não existir no local, a ASP leva (gerador, banheiro químico) e isso entra no orçamento.",
   campos: [
-    { id: "resp_nome", tipo: "texto", rotulo: "Nome", calculo: true },
-    { id: "resp_cargo", tipo: "texto", rotulo: "Cargo" },
-    { id: "resp_email", tipo: "texto", rotulo: "E-mail", calculo: true },
-    { id: "resp_telefone", tipo: "texto", rotulo: "Telefone" },
-    { id: "comentarios", tipo: "textoLongo", rotulo: "Comentários" },
+    { id: "seg_energia", tipo: "simnao", rotulo: "Há tomada ou ponto de energia perto do equipamento que a ASP possa usar?", calculo: true,
+      ajuda: "Se não houver, a ASP leva gerador.", detalhe: { rotulo: "Tensão disponível", unidade: "V" } },
+    { id: "seg_agua", tipo: "simnao", rotulo: "Há ponto de água (torneira ou mangueira) que a ASP possa usar?", calculo: true },
+    { id: "seg_banheiro", tipo: "simnao", rotulo: "A equipe poderá usar banheiro e vestiário do local?", calculo: true,
+      ajuda: "Se não, a ASP leva banheiro químico." },
+    { id: "seg_apoio", tipo: "simnao", rotulo: "Há um espaço para a ASP deixar e guardar os equipamentos durante o serviço?" },
+    { id: "seg_caminhao", tipo: "simnao", rotulo: "Um caminhão consegue chegar perto do equipamento?", ajuda: "Para descarregar bombas, mangueiras e o robô." },
+    { id: "seg_guindaste", tipo: "simnao", rotulo: "Será preciso guindaste ou caminhão munck para levar o material até o ponto de trabalho?",
+      ajuda: "Ex.: acesso pelo teto do tanque ou por local elevado. Munck é o caminhão com guindaste." },
   ],
 };
 
-const ORIGEM_AGUA = op(["concessionaria", "Concessionária"], ["poco", "Poço"], ["rio", "Rio"], ["tratamento_interno", "Tratamento interno"]);
+const COMENTARIOS: Secao = {
+  titulo: "Comentários",
+  campos: [
+    { id: "comentarios", tipo: "textoLongo", rotulo: "Algo mais que devemos saber?",
+      exemplo: "Ex.: valores que são estimativa, prazos, restrições de parada…" },
+  ],
+};
+
+/** Ordem das seções: empresa → quem preenche → serviço → equipamentos →
+ *  (fotos e desenhos, na página) → segurança → estrutura → comentários. */
+const montar = (servico: Secao[], o?: { semAreaClassificada?: boolean }): Secao[] =>
+  [CLIENTE, RESPONSAVEL, ...servico, SEGURANCA(o), ESTRUTURA, COMENTARIOS];
+
+const ORIGEM_AGUA = op(["concessionaria", "Concessionária"], ["poco", "Poço"], ["rio", "Rio"], ["tratamento_interno", "Estação de tratamento própria"]);
+const DESCARTE_AGUA = op(["galeria_pluvial", "Pode ir para a rede de água de chuva (galeria pluvial)"],
+  ["separacao", "Precisa separar o sedimento: a água é filtrada e volta ao tanque (custo maior)"]);
 
 // ── Os 7 questionários ───────────────────────────────────────────────────────
 
@@ -104,204 +170,201 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
   agua: {
     tipo: "agua", titulo: "Serviços em Tanques de Água",
     anexos: ["Desenho do tanque", "Fotos do tanque (geral, boca de visita e acesso)"],
-    secoes: [
-      CLIENTE,
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "servicos", tipo: "escolha", rotulo: "Qual o serviço solicitado?", multipla: true, calculo: true,
-          opcoes: op(["inspecao_visual", "Inspeção visual"], ["batimetria", "Batimetria"], ["limpeza", "Limpeza"],
-            ["ut_fundo", "Inspeção ultrassônica da chapa do fundo"], ["inspecao_costado", "Inspeção pontual de costado"]) },
-        { id: "origem_agua", tipo: "escolha", rotulo: "Origem da água", opcoes: ORIGEM_AGUA, outro: true },
-        { id: "consumo_humano", tipo: "simnao", rotulo: "A água se destina a consumo humano?", calculo: true },
-        { id: "fora_operacao", tipo: "simnao", rotulo: "O tanque pode ficar fora de operação sem impactar a planta?" },
-        { id: "descarte", tipo: "escolha", rotulo: "Descarte da água com os resíduos", calculo: true,
-          opcoes: op(["galeria_pluvial", "Descarte na galeria de água pluvial"],
-            ["separacao", "Filtragem/separação dos sedimentos e retorno da água ao tanque (maior custo)"]) },
+        { id: "servicos", tipo: "escolha", rotulo: "Quais serviços você precisa?", ajuda: "Pode marcar mais de um.", multipla: true, calculo: true,
+          opcoes: op(["inspecao_visual", "Inspeção visual (avaliar o estado interno)"], ["batimetria", "Batimetria (medir quanto sedimento há no fundo)"],
+            ["limpeza", "Limpeza (retirar o sedimento)"], ["ut_fundo", "Medir a espessura da chapa do fundo (ultrassom)"],
+            ["inspecao_costado", "Inspeção pontual da parede lateral (costado)"]) },
+        { id: "origem_agua", tipo: "escolha", rotulo: "De onde vem a água do tanque?", opcoes: ORIGEM_AGUA, outro: true },
+        { id: "consumo_humano", tipo: "simnao", rotulo: "A água é usada para consumo humano (beber, cozinhar, banho)?", calculo: true,
+          ajuda: "Se sim, a limpeza segue regras sanitárias específicas." },
+        { id: "fora_operacao", tipo: "simnao", rotulo: "O tanque pode ficar parado durante o serviço sem atrapalhar a operação?",
+          ajuda: "Se só puder por pouco tempo, diga quanto em Comentários." },
+        { id: "descarte", tipo: "escolha", rotulo: "O que fazer com a água suja e o sedimento retirados?", calculo: true, opcoes: DESCARTE_AGUA,
+          mostrarSe: [{ campo: "servicos", valor: "limpeza" }] },
       ] },
-      { titulo: "Tanques", descricao: "Uma linha por tanque. Use as unidades indicadas.", campos: [
+      { titulo: "Tanques", descricao: "Preencha um bloco para cada tanque. Medidas do tanque em metros (m); sedimento e boca de visita em centímetros (cm). Não sabe um valor exato? Use uma estimativa.", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Tanques", item: "tanque", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Tanque / TAG", tipo: "texto", calculo: true },
-          { id: "formato", rotulo: "Formato", tipo: "escolha", opcoes: FORMATO, calculo: true },
-          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true },
-          { id: "comprimento", rotulo: "Comprimento", tipo: "numero", unidade: "m" },
-          { id: "largura", rotulo: "Largura", tipo: "numero", unidade: "m" },
-          { id: "altura", rotulo: "Altura", tipo: "numero", unidade: "m", calculo: true },
-          { id: "boca_visita", rotulo: "Boca de visita no teto", tipo: "numero", unidade: "cm" },
-          { id: "sedimentos", rotulo: "Altura média de sedimentos", tipo: "numero", unidade: "cm", calculo: true },
-          { id: "ultima_limpeza", rotulo: "Última limpeza", tipo: "texto" },
+          { id: "tag", rotulo: "Identificação do tanque", tipo: "texto", calculo: true, exemplo: "Ex.: TQ-01" },
+          { id: "formato", rotulo: "Formato do tanque", tipo: "escolha", opcoes: FORMATO, calculo: true },
+          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 12,5", mostrarSe: SO_CIRCULAR },
+          { id: "comprimento", rotulo: "Comprimento interno", tipo: "numero", unidade: "m", exemplo: "Ex.: 20", mostrarSe: SO_RETANGULAR },
+          { id: "largura", rotulo: "Largura interna", tipo: "numero", unidade: "m", exemplo: "Ex.: 10", mostrarSe: SO_RETANGULAR },
+          { id: "altura", rotulo: "Altura do tanque", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 8" },
+          { id: "boca_visita", rotulo: "Abertura de acesso no teto (boca de visita)", tipo: "numero", unidade: "cm", exemplo: "Ex.: 60" },
+          { id: "sedimentos", rotulo: "Altura média do sedimento (lodo/areia) no fundo", tipo: "numero", unidade: "cm", calculo: true, exemplo: "Ex.: 15" },
+          { id: "ultima_limpeza", rotulo: "Quando foi a última limpeza?", tipo: "texto", exemplo: "Ex.: mar/2023 ou nunca" },
         ] },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   produto: {
     tipo: "produto", titulo: "Serviços em Tanques de Produto",
+    nota: "Importante: para a equipe entrar, o tanque precisa estar vazio, sem gases (descontaminado) e liberado pela segurança da sua empresa.",
     anexos: ["Desenho do tanque", "Fotos do tanque (geral, bocas de visita e costado)"],
-    nota: "Para a entrada dos equipamentos, o tanque deve estar descomissionado e isento de gases tóxicos.",
-    secoes: [
-      CLIENTE,
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "servicos", tipo: "escolha", rotulo: "Qual tipo de serviço?", multipla: true, calculo: true,
-          opcoes: op(["inspecao_visual", "Inspeção visual conforme API 653/NR-13"], ["ut_fundo", "Inspeção ultrassônica de fundo conforme API 653/NR-13"],
-            ["limpeza_costado", "Limpeza de costado"]) },
-        { id: "material", tipo: "escolha", rotulo: "Material de construção da chapa", opcoes: op(["aco_carbono", "Aço carbono"], ["inox", "Inox"]), outro: true },
-        { id: "revestimento", tipo: "simnao", rotulo: "Possui revestimento interno?", detalhe: { rotulo: "Qual" } },
-        { id: "tipo_incrustacao", tipo: "texto", rotulo: "Tipo de incrustação" },
-        { id: "faces", tipo: "escolha", rotulo: "Faces a serem limpas", multipla: true, opcoes: op(["costado", "Costado"], ["teto", "Teto"]) },
-        { id: "lado", tipo: "escolha", rotulo: "Lado a limpar", multipla: true, opcoes: op(["externo", "Externo"], ["interno", "Interno"]) },
+        { id: "servicos", tipo: "escolha", rotulo: "Quais serviços você precisa?", ajuda: "Pode marcar mais de um.", multipla: true, calculo: true,
+          opcoes: op(["inspecao_visual", "Inspeção visual interna (normas API 653 / NR-13)"], ["ut_fundo", "Medir a espessura do fundo por ultrassom (API 653 / NR-13)"],
+            ["limpeza_costado", "Limpeza da parede (costado) e/ou do teto"]) },
+        { id: "material", tipo: "escolha", rotulo: "De que material são as chapas do tanque?", opcoes: op(["aco_carbono", "Aço carbono"], ["inox", "Inox"]), outro: true },
+        { id: "revestimento", tipo: "simnao", rotulo: "O tanque tem pintura ou revestimento por dentro?", detalhe: { rotulo: "Qual (ex.: epóxi)" } },
+        { id: "tipo_incrustacao", tipo: "texto", rotulo: "Que tipo de sujeira ou crosta está grudada?", exemplo: "Ex.: borra de óleo, ferrugem, calcário" },
+        { id: "faces", tipo: "escolha", rotulo: "O que deve ser limpo?", multipla: true, opcoes: op(["costado", "Parede lateral (costado)"], ["teto", "Teto"]),
+          mostrarSe: [{ campo: "servicos", valor: "limpeza_costado" }] },
+        { id: "lado", tipo: "escolha", rotulo: "Limpar por fora, por dentro ou os dois?", multipla: true, opcoes: op(["externo", "Por fora"], ["interno", "Por dentro"]),
+          mostrarSe: [{ campo: "servicos", valor: "limpeza_costado" }] },
       ] },
-      { titulo: "Tanques", descricao: "Uma linha por tanque. Use as unidades indicadas.", campos: [
+      { titulo: "Tanques", descricao: "Um bloco por tanque. Diâmetro e altura em metros (m); bocas de visita e espessura em milímetros (mm); sedimento em centímetros (cm).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Tanques", item: "tanque", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Tanque / TAG", tipo: "texto", calculo: true },
-          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true },
-          { id: "altura", rotulo: "Altura", tipo: "numero", unidade: "m", calculo: true },
-          { id: "produto", rotulo: "Produto armazenado", tipo: "texto", calculo: true },
-          { id: "bv_teto", rotulo: "Ø boca de visita do teto", tipo: "numero", unidade: "mm" },
-          { id: "bv_costado", rotulo: "Ø boca de visita do costado", tipo: "numero", unidade: "mm" },
-          { id: "espessura", rotulo: "Espessura mínima da chapa do costado", tipo: "numero", unidade: "mm" },
-          { id: "sedimentos", rotulo: "Altura média de sedimentos", tipo: "numero", unidade: "cm" },
+          { id: "tag", rotulo: "Identificação do tanque", tipo: "texto", calculo: true, exemplo: "Ex.: TQ-101" },
+          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 18" },
+          { id: "altura", rotulo: "Altura", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 12" },
+          { id: "produto", rotulo: "Produto armazenado", tipo: "texto", calculo: true, exemplo: "Ex.: diesel, etanol, soda" },
+          { id: "bv_teto", rotulo: "Diâmetro da abertura de acesso no teto", tipo: "numero", unidade: "mm", exemplo: "Ex.: 600" },
+          { id: "bv_costado", rotulo: "Diâmetro da abertura de acesso na parede lateral", tipo: "numero", unidade: "mm", exemplo: "Ex.: 600" },
+          { id: "espessura", rotulo: "Menor espessura da chapa da parede, se souber", tipo: "numero", unidade: "mm", exemplo: "Ex.: 6,3" },
+          { id: "sedimentos", rotulo: "Altura média de borra/sedimento no fundo", tipo: "numero", unidade: "cm", exemplo: "Ex.: 20" },
         ] },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   dutos: {
     tipo: "dutos", titulo: "Serviços em Dutos e Tubulações",
     anexos: ["Desenho da tubulação", "Fotos da tubulação", "Medidas e fotos dos acessos para a entrada do robô"],
-    secoes: [
-      CLIENTE,
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "proposito", tipo: "escolha", rotulo: "Propósito da inspeção", multipla: true, calculo: true,
-          opcoes: op(["trinca", "Trinca"], ["obstrucao", "Obstrução"], ["vazamento", "Vazamento"], ["limpeza", "Limpeza"]) },
+        { id: "proposito", tipo: "escolha", rotulo: "O que você quer verificar ou fazer na tubulação?", ajuda: "Pode marcar mais de um.", multipla: true, calculo: true,
+          opcoes: op(["trinca", "Trincas ou rachaduras"], ["obstrucao", "Entupimento"], ["vazamento", "Vazamento"], ["limpeza", "Limpeza"]) },
       ] },
-      { titulo: "Trechos", descricao: "Uma linha por trecho de tubulação. Envie também desenho e fotos dos acessos para o robô.", campos: [
+      { titulo: "Trechos", descricao: "Um bloco para cada trecho. Diâmetro em milímetros (mm); comprimento em metros (m). Envie também o desenho e as fotos dos pontos de entrada do robô.", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Trechos", item: "trecho", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Trecho / TAG", tipo: "texto", calculo: true },
-          { id: "material", rotulo: "Tipo de tubulação x material", tipo: "texto" },
-          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "mm", calculo: true },
-          { id: "comprimento", rotulo: "Comprimento", tipo: "numero", unidade: "m", calculo: true },
-          { id: "curvas", rotulo: "Curvas", tipo: "numero", unidade: "un." },
-          { id: "com_agua", rotulo: "Com água durante o ensaio", tipo: "escolha", opcoes: SN },
-          { id: "acessos", rotulo: "Acessos", tipo: "numero", unidade: "un." },
+          { id: "tag", rotulo: "Identificação do trecho", tipo: "texto", calculo: true, exemplo: "Ex.: Linha de recalque L-02" },
+          { id: "material", rotulo: "Tipo e material da tubulação", tipo: "texto", exemplo: "Ex.: adutora de aço carbono" },
+          { id: "diametro", rotulo: "Diâmetro interno", tipo: "numero", unidade: "mm", calculo: true, exemplo: "Ex.: 300" },
+          { id: "comprimento", rotulo: "Comprimento do trecho", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 450" },
+          { id: "curvas", rotulo: "Quantidade de curvas", tipo: "numero", unidade: "un.", exemplo: "Ex.: 4" },
+          { id: "com_agua", rotulo: "Vai estar com água durante a inspeção?", tipo: "escolha", opcoes: SN },
+          { id: "acessos", rotulo: "Pontos de entrada para o robô (bocas de visita, flanges, poços)", tipo: "numero", unidade: "un.", exemplo: "Ex.: 2" },
         ] },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   pig: {
-    tipo: "pig", titulo: "Serviços em Dutos e Tubulações utilizando pig",
-    anexos: ["Desenho isométrico / as built", "Fotos da tubulação", "Fotos e desenho do canhão lançador e recebedor (se houver)", "Relatório de inspeção ou limpeza anterior (se houver)"],
-    secoes: [
-      CLIENTE,
+    tipo: "pig", titulo: "Limpeza e inspeção de dutos com pig",
+    nota: "Pig é um equipamento que percorre o duto por dentro, empurrado pelo fluxo, para limpar ou inspecionar.",
+    anexos: ["Desenho isométrico / as built", "Fotos da tubulação", "Fotos e desenho do lançador e do recebedor (se houver)", "Relatório de inspeção ou limpeza anterior (se houver)"],
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "proposito_limpeza", tipo: "escolha", rotulo: "Propósito da limpeza", multipla: true,
-          opcoes: op(["obstrucao", "Obstrução"], ["sedimento_calcario", "Sedimento calcário"], ["sedimento_ferroso", "Sedimento ferroso"], ["reducao_secao", "Redução de seção"]) },
-        { id: "proposito_inspecao", tipo: "escolha", rotulo: "Propósito da inspeção", multipla: true, outro: true,
-          opcoes: op(["corrosao", "Corrosão"], ["sedimento", "Sedimento"], ["trinca", "Trinca"], ["amassamento", "Amassamento"], ["vazamento", "Vazamento"]) },
-        { id: "liquido", tipo: "texto", rotulo: "Qual líquido percorre a tubulação?" },
-        { id: "controle_fluxo", tipo: "simnao", rotulo: "É possível controlar o fluxo em ambos os lados?" },
-        { id: "canhao", tipo: "simnao", rotulo: "Possui canhão lançador e recebedor?", ajuda: "Se sim, envie fotos e desenho." },
-        { id: "valvula", tipo: "escolha", rotulo: "Tipo de válvula existente", opcoes: op(["gaveta", "Gaveta"], ["esfera", "Esfera"]), outro: true },
-        { id: "agua_incendio", tipo: "simnao", rotulo: "É possível usar água da rede de incêndio?" },
-        { id: "inspecionado_antes", tipo: "simnao", rotulo: "O duto já foi inspecionado antes?" },
-        { id: "limpo_antes", tipo: "simnao", rotulo: "O duto já foi limpo antes?" },
-        { id: "relatorio_anterior", tipo: "simnao", rotulo: "Existe relatório disponível?" },
+        { id: "proposito_limpeza", tipo: "escolha", rotulo: "Por que o duto precisa de limpeza?", ajuda: "Deixe em branco se não precisar de limpeza.", multipla: true,
+          opcoes: op(["obstrucao", "Entupimento"], ["sedimento_calcario", "Crosta de calcário"], ["sedimento_ferroso", "Crosta de ferrugem"], ["reducao_secao", "Perda de vazão (passagem reduzida)"]) },
+        { id: "proposito_inspecao", tipo: "escolha", rotulo: "O que a inspeção deve procurar?", ajuda: "Deixe em branco se não precisar de inspeção.", multipla: true, outro: true,
+          opcoes: op(["corrosao", "Corrosão"], ["sedimento", "Acúmulo de sedimento"], ["trinca", "Trincas"], ["amassamento", "Amassamentos"], ["vazamento", "Vazamentos"]) },
+        { id: "liquido", tipo: "texto", rotulo: "Qual líquido passa pelo duto?", exemplo: "Ex.: água bruta, petróleo, esgoto" },
+        { id: "controle_fluxo", tipo: "simnao", rotulo: "É possível abrir e fechar o fluxo nas duas pontas do trecho?" },
+        { id: "canhao", tipo: "simnao", rotulo: "Existe lançador e recebedor de pig instalados?",
+          ajuda: "São as câmaras nas pontas do duto por onde o pig entra e sai. Se houver, envie fotos e desenho." },
+        { id: "valvula", tipo: "escolha", rotulo: "Tipo de válvula nas pontas do trecho", opcoes: op(["gaveta", "Gaveta"], ["esfera", "Esfera"]), outro: true },
+        { id: "agua_incendio", tipo: "simnao", rotulo: "A ASP pode usar água da rede de incêndio durante o serviço?" },
+        { id: "inspecionado_antes", tipo: "simnao", rotulo: "Esse duto já passou por inspeção?" },
+        { id: "limpo_antes", tipo: "simnao", rotulo: "Esse duto já passou por limpeza?" },
+        { id: "relatorio_anterior", tipo: "simnao", rotulo: "Há relatório dessa inspeção ou limpeza?", ajuda: "Se sim, anexe em Fotos e desenhos.",
+          mostrarSe: [{ campo: "inspecionado_antes", valor: "sim" }, { campo: "limpo_antes", valor: "sim" }] },
       ] },
-      { titulo: "Trechos", descricao: "Uma linha por trecho. Envie também desenho isométrico/as built e fotos.", campos: [
+      { titulo: "Trechos", descricao: "Um bloco por trecho. Diâmetro e espessura em milímetros (mm); comprimento e desnível em metros (m).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Trechos", item: "trecho", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Trecho / TAG", tipo: "texto", calculo: true },
-          { id: "lancamento", rotulo: "Ponto de lançamento", tipo: "texto" },
-          { id: "recebimento", rotulo: "Ponto de recebimento", tipo: "texto" },
+          { id: "tag", rotulo: "Identificação do trecho", tipo: "texto", calculo: true, exemplo: "Ex.: Adutora A–B" },
+          { id: "lancamento", rotulo: "Onde o pig entra", tipo: "texto", exemplo: "Ex.: Estação de bombeamento A" },
+          { id: "recebimento", rotulo: "Onde o pig sai", tipo: "texto", exemplo: "Ex.: Reservatório B" },
           { id: "material", rotulo: "Material", tipo: "escolha", opcoes: op(["concreto", "Concreto"], ["aco", "Aço"], ["pead", "PEAD"], ["outro", "Outro"]) },
-          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "mm", calculo: true },
-          { id: "comprimento", rotulo: "Comprimento", tipo: "numero", unidade: "m", calculo: true },
-          { id: "espessura", rotulo: "Espessura de parede", tipo: "numero", unidade: "mm" },
-          { id: "classe_pressao", rotulo: "Classe de pressão", tipo: "texto" },
-          { id: "curvas", rotulo: "Curvas", tipo: "numero", unidade: "un." },
-          { id: "raio_curvatura", rotulo: "Raio de curvatura", tipo: "escolha", opcoes: op(["1,5D", "1,5 × D"], ["3D", "3 × D"], ["5D", "5 × D"]) },
-          { id: "tees", rotulo: "Tees", tipo: "numero", unidade: "un." },
-          { id: "tee_mesmo_diametro", rotulo: "Tee do mesmo diâmetro", tipo: "escolha", opcoes: SN },
-          { id: "barras_grades", rotulo: "Barras ou grades", tipo: "escolha", opcoes: SN },
-          { id: "diferenca_nivel", rotulo: "Diferença de nível entre os extremos", tipo: "numero", unidade: "m" },
+          { id: "diametro", rotulo: "Diâmetro interno", tipo: "numero", unidade: "mm", calculo: true, exemplo: "Ex.: 500" },
+          { id: "comprimento", rotulo: "Comprimento", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 4500" },
+          { id: "espessura", rotulo: "Espessura da parede do tubo", tipo: "numero", unidade: "mm", exemplo: "Ex.: 9,5" },
+          { id: "classe_pressao", rotulo: "Classe de pressão, se souber", tipo: "texto", exemplo: "Ex.: 150#, PN 16" },
+          { id: "curvas", rotulo: "Quantidade de curvas", tipo: "numero", unidade: "un.", exemplo: "Ex.: 6" },
+          { id: "raio_curvatura", rotulo: "Raio das curvas (D = diâmetro do tubo)", tipo: "escolha",
+            opcoes: op(["1,5D", "1,5 × D (curva fechada)"], ["3D", "3 × D"], ["5D", "5 × D (curva aberta)"]) },
+          { id: "tees", rotulo: "Quantidade de derivações em T (tês)", tipo: "numero", unidade: "un.", exemplo: "Ex.: 2" },
+          { id: "tee_mesmo_diametro", rotulo: "Algum tê tem o mesmo diâmetro do duto?", tipo: "escolha", opcoes: SN },
+          { id: "barras_grades", rotulo: "Os tês têm barras ou grade de proteção?", tipo: "escolha", opcoes: SN },
+          { id: "diferenca_nivel", rotulo: "Diferença de altura entre o início e o fim", tipo: "numero", unidade: "m", exemplo: "Ex.: 12" },
         ] },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   raspador: {
     tipo: "raspador", titulo: "Dimensionamento de Raspadores de Lodo em Decantadores",
     anexos: ["Desenho do decantador", "Fotos do decantador (piso e interferências)"],
-    secoes: [
-      CLIENTE,
-      { titulo: "Decantadores", descricao: "Uma linha por decantador.", campos: [
+    secoes: montar([
+      { titulo: "Decantadores", descricao: "Um bloco por decantador. Medidas em metros (m).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Decantadores", item: "decantador", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Decantador / TAG", tipo: "texto", calculo: true },
+          { id: "tag", rotulo: "Identificação do decantador", tipo: "texto", calculo: true, exemplo: "Ex.: DEC-01" },
           { id: "formato", rotulo: "Formato", tipo: "escolha", opcoes: FORMATO, calculo: true },
-          { id: "comprimento", rotulo: "Comprimento (se retangular)", tipo: "numero", unidade: "m" },
-          { id: "largura", rotulo: "Largura (se retangular)", tipo: "numero", unidade: "m" },
-          { id: "diametro", rotulo: "Diâmetro (se circular)", tipo: "numero", unidade: "m" },
-          { id: "lodo", rotulo: "Lodo acumulado no fundo", tipo: "numero", unidade: "m³/dia" },
+          { id: "comprimento", rotulo: "Comprimento", tipo: "numero", unidade: "m", exemplo: "Ex.: 30", mostrarSe: SO_RETANGULAR },
+          { id: "largura", rotulo: "Largura", tipo: "numero", unidade: "m", exemplo: "Ex.: 8", mostrarSe: SO_RETANGULAR },
+          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", exemplo: "Ex.: 20", mostrarSe: SO_CIRCULAR },
+          { id: "lodo", rotulo: "Quantidade de lodo gerada por dia", tipo: "numero", unidade: "m³/dia", exemplo: "Ex.: 20" },
         ] },
       ] },
       { titulo: "Piso, operação e descarte", campos: [
-        { id: "piso_concreto", tipo: "simnao", rotulo: "O piso do decantador é de concreto?", detalhe: { rotulo: "Se não, qual o material" } },
-        { id: "interferencias", tipo: "simnao", rotulo: "Existem interferências estruturais ou obstáculos no piso?", detalhe: { rotulo: "Quais" } },
-        { id: "distancia_descarte", tipo: "numero", rotulo: "Distância do decantador até o local de descarte mais próximo", unidade: "m" },
-        { id: "fora_operacao", tipo: "simnao", rotulo: "O decantador pode ficar fora de operação para a instalação sem impactar a planta?" },
+        { id: "piso_concreto", tipo: "simnao", rotulo: "O fundo do decantador é de concreto?", detalhe: { rotulo: "Qual o material", quando: "nao" } },
+        { id: "interferencias", tipo: "simnao", rotulo: "Há obstáculos no fundo (pilares, vigas, tubos)?", detalhe: { rotulo: "Quais" } },
+        { id: "distancia_descarte", tipo: "numero", rotulo: "Distância até o ponto de descarte do lodo", unidade: "m", exemplo: "Ex.: 50" },
+        { id: "fora_operacao", tipo: "simnao", rotulo: "O decantador pode ficar parado durante a instalação sem atrapalhar a operação?" },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   torre: {
     tipo: "torre", titulo: "Serviços em Torres de Resfriamento",
+    nota: "O serviço tem duas fases: 1) inspeção visual e medição do sedimento (batimetria); 2) limpeza e separação dos resíduos. O poço de sucção (de onde a bomba puxa a água) não faz parte da limpeza.",
     anexos: ["Desenho da torre", "Fotos da torre e das células"],
-    nota: "O projeto se divide em duas fases: 1ª inspeção visual e batimetria; 2ª limpeza e separação dos resíduos. O poço de sucção não é objeto da limpeza.",
-    secoes: [
-      CLIENTE,
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "servicos", tipo: "escolha", rotulo: "Fases desejadas", multipla: true, calculo: true,
-          opcoes: op(["visual_batimetria", "Fase 1: inspeção visual e batimetria"], ["limpeza", "Fase 2: limpeza e separação dos resíduos"]) },
-        { id: "origem_agua", tipo: "escolha", rotulo: "Origem da água", opcoes: ORIGEM_AGUA, outro: true },
-        { id: "ventilador", tipo: "simnao", rotulo: "Durante os trabalhos, o ventilador de determinada célula pode ser desligado?" },
-        { id: "celulas_interligadas", tipo: "simnao", rotulo: "As células da torre estão interligadas?" },
-        { id: "descarte", tipo: "escolha", rotulo: "A água com os resíduos pode ser descartada ou precisa ser separada?", calculo: true,
-          opcoes: op(["descarte", "Pode ser descartada"], ["separacao", "Precisa ser separada (geobags)"]) },
+        { id: "servicos", tipo: "escolha", rotulo: "Quais fases você quer contratar?", multipla: true, calculo: true,
+          opcoes: op(["visual_batimetria", "Fase 1: inspeção visual e medição do sedimento"], ["limpeza", "Fase 2: limpeza e separação dos resíduos"]) },
+        { id: "origem_agua", tipo: "escolha", rotulo: "De onde vem a água da torre?", opcoes: ORIGEM_AGUA, outro: true },
+        { id: "ventilador", tipo: "simnao", rotulo: "É possível desligar o ventilador da célula onde a equipe estiver trabalhando?",
+          ajuda: "Célula: cada módulo da torre, com seu próprio ventilador e bacia." },
+        { id: "celulas_interligadas", tipo: "simnao", rotulo: "A água das bacias das células se comunica?" },
+        { id: "descarte", tipo: "escolha", rotulo: "O que fazer com a água suja e o sedimento retirados?", calculo: true,
+          opcoes: op(["descarte", "Pode ser descartada direto"], ["separacao", "Precisa separar o sedimento em bolsas filtrantes (geobags): custo maior"]),
+          mostrarSe: [{ campo: "servicos", valor: "limpeza" }] },
       ] },
-      { titulo: "Torres", descricao: "Uma linha por torre. Use as unidades indicadas.", campos: [
+      { titulo: "Torres", descricao: "Um bloco por torre. Medidas da bacia de uma célula em metros (m); sedimento em centímetros (cm).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Torres", item: "torre", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Torre / TAG", tipo: "texto", calculo: true },
-          { id: "celulas", rotulo: "Nº de células", tipo: "numero", unidade: "un.", calculo: true },
-          { id: "comprimento", rotulo: "Comprimento da célula", tipo: "numero", unidade: "m", calculo: true },
-          { id: "largura", rotulo: "Largura da célula", tipo: "numero", unidade: "m", calculo: true },
-          { id: "sedimentos", rotulo: "Altura média de sedimentos", tipo: "numero", unidade: "cm", calculo: true },
-          { id: "ultima_limpeza", rotulo: "Última limpeza", tipo: "texto" },
+          { id: "tag", rotulo: "Identificação da torre", tipo: "texto", calculo: true, exemplo: "Ex.: TR-01" },
+          { id: "celulas", rotulo: "Quantidade de células", tipo: "numero", unidade: "un.", calculo: true, exemplo: "Ex.: 4" },
+          { id: "comprimento", rotulo: "Comprimento da bacia de uma célula", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
+          { id: "largura", rotulo: "Largura da bacia de uma célula", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
+          { id: "sedimentos", rotulo: "Altura média do sedimento na bacia", tipo: "numero", unidade: "cm", calculo: true, exemplo: "Ex.: 10" },
+          { id: "ultima_limpeza", rotulo: "Quando foi a última limpeza?", tipo: "texto", exemplo: "Ex.: jan/2024 ou nunca" },
         ] },
       ] },
-      SEGURANCA(), RESPONSAVEL,
-    ],
+    ]),
   },
   costado: {
-    tipo: "costado", titulo: "Serviços de Limpeza de Costado",
+    tipo: "costado", titulo: "Limpeza de costado (parede do tanque)",
     anexos: ["Desenho do equipamento a ser limpo", "Fotos do equipamento (costado e teto)"],
-    secoes: [
-      CLIENTE,
+    secoes: montar([
       { titulo: "Serviço", campos: [
-        { id: "material", tipo: "escolha", rotulo: "Material de construção da chapa", opcoes: op(["aco_carbono", "Aço carbono"], ["inox", "Inox"]), outro: true },
-        { id: "area_classificada", tipo: "simnao", rotulo: "O tanque se encontra em área classificada?" },
-        { id: "atex", tipo: "escolha", rotulo: "Se sim, qual a classificação?", opcoes: op(["atex0", "ATEX 0"], ["atex1", "ATEX 1"], ["atex2", "ATEX 2"]) },
-        { id: "tipo_incrustacao", tipo: "texto", rotulo: "Tipo de incrustação" },
-        { id: "faces", tipo: "escolha", rotulo: "Faces a serem limpas", multipla: true, calculo: true, opcoes: op(["costado", "Costado"], ["teto", "Teto"]) },
-        { id: "lado", tipo: "escolha", rotulo: "Lado a limpar", multipla: true, opcoes: op(["externo", "Externo"], ["interno", "Interno"]) },
+        { id: "material", tipo: "escolha", rotulo: "De que material são as chapas?", opcoes: op(["aco_carbono", "Aço carbono"], ["inox", "Inox"]), outro: true },
+        { id: "area_classificada", tipo: "simnao", rotulo: "O tanque fica em área com risco de explosão (área classificada)?", ajuda: AREA_CLASSIFICADA_AJUDA },
+        { id: "atex", tipo: "escolha", rotulo: "Qual a classificação da área?", opcoes: op(["atex0", "Zona 0 (ATEX 0)"], ["atex1", "Zona 1 (ATEX 1)"], ["atex2", "Zona 2 (ATEX 2)"]),
+          mostrarSe: [{ campo: "area_classificada", valor: "sim" }] },
+        { id: "tipo_incrustacao", tipo: "texto", rotulo: "Que tipo de sujeira ou crosta está grudada?", exemplo: "Ex.: tinta solta, ferrugem, borra" },
+        { id: "faces", tipo: "escolha", rotulo: "O que deve ser limpo?", multipla: true, calculo: true, opcoes: op(["costado", "Parede lateral (costado)"], ["teto", "Teto"]) },
+        { id: "lado", tipo: "escolha", rotulo: "Limpar por fora, por dentro ou os dois?", multipla: true, opcoes: op(["externo", "Por fora"], ["interno", "Por dentro"]) },
       ] },
-      { titulo: "Tanques", descricao: "Uma linha por tanque. Use as unidades indicadas.", campos: [
+      { titulo: "Tanques", descricao: "Um bloco por tanque. Diâmetro e altura em metros (m); espessura em milímetros (mm).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Tanques", item: "tanque", minimo: 1, calculo: true, colunas: [
-          { id: "tag", rotulo: "Tanque / TAG", tipo: "texto", calculo: true },
-          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true },
-          { id: "altura", rotulo: "Altura", tipo: "numero", unidade: "m", calculo: true },
-          { id: "espessura", rotulo: "Espessura da chapa do costado", tipo: "numero", unidade: "mm" },
+          { id: "tag", rotulo: "Identificação do tanque", tipo: "texto", calculo: true, exemplo: "Ex.: TQ-111" },
+          { id: "diametro", rotulo: "Diâmetro", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 20" },
+          { id: "altura", rotulo: "Altura", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 15" },
+          { id: "espessura", rotulo: "Espessura da chapa da parede, se souber", tipo: "numero", unidade: "mm", exemplo: "Ex.: 8" },
         ] },
       ] },
-      SEGURANCA({ semAreaClassificada: true }), RESPONSAVEL,
-    ],
+    ], { semAreaClassificada: true }),
   },
 };
 
@@ -357,25 +420,40 @@ export function normalizarRespostas(d: DefinicaoQuestionario, bruto: unknown): R
   return out;
 }
 
-/** "12,5" / "1.234,5" / "12.5" → número; vazio ou inválido → null. */
+/** "12,5" / "1.234,5" / "12.5" → número; vazio ou inválido → null.
+ *  Só dígitos com vírgula ou ponto decimal (sem sinal, hexadecimal ou "1e3"). */
 export function numeroDe(v: unknown): number | null {
   if (typeof v !== "string" || !v.trim()) return null;
   let s = v.trim().replace(/\s/g, "");
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Hora do dia em horas decimais: "7", "7,5", "07:30", "7h", "7h30" → 7 / 7,5.
+ *  Fora de 0 a 24 ou ilegível → null. */
+export function horaDe(v: unknown): number | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const s = v.trim().toLowerCase().replace(/\s/g, "");
+  const m = /^(\d{1,2})(?:[:h](\d{2})?)?h?$/.exec(s);
+  const n = m ? Number(m[1]) + (m[2] ? Number(m[2]) / 60 : 0) : numeroDe(s);
+  return n != null && n >= 0 && n <= 24 ? n : null;
 }
 
 const vazio = (v: Valor | undefined) => v == null || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && v.length === 0);
 
 export interface Pendencia { campo: string; rotulo: string; texto: string; tipo: "falta" | "verificar" | "custo" }
 
-/** O que a revisão deve olhar (não bloqueia): campos do cálculo em branco,
- *  números inválidos ou incoerentes e respostas que acrescentam custo. */
+/** O que conferir (não bloqueia): campos do cálculo em branco, números
+ *  inválidos ou incoerentes e respostas que acrescentam custo. Campos e
+ *  colunas escondidos (condicionais) não contam. O texto fala com quem
+ *  preenche (cliente) e com quem revisa (Comercial). */
 export function pendencias(d: DefinicaoQuestionario, r: Respostas): Pendencia[] {
   const p: Pendencia[] = [];
   for (const c of camposDe(d)) {
+    if (!campoVisivel(c, r)) continue;
     const v = r[c.id];
     if (c.tipo === "tabela") {
       const linhas = (Array.isArray(v) ? v : []) as Record<string, string>[];
@@ -384,39 +462,60 @@ export function pendencias(d: DefinicaoQuestionario, r: Respostas): Pendencia[] 
         const nome = l.tag?.trim() || `${c.item} ${i + 1}`;
         const circular = l.formato !== "retangular";
         for (const col of c.colunas) {
+          if (!colunaVisivel(col, l)) continue;
           const cv = l[col.id] || "";
-          const exigido = col.calculo || (col.id === "comprimento" && l.formato === "retangular") || (col.id === "largura" && l.formato === "retangular");
-          const dispensado = col.id === "diametro" && l.formato === "retangular";
-          if (exigido && !dispensado && !cv.trim()) p.push({ campo: `${c.id}.${i}.${col.id}`, rotulo: `${nome}: ${col.rotulo}`, tipo: "falta", texto: "Em branco: usado no cálculo." });
-          if (col.tipo === "numero" && cv.trim() && numeroDe(cv) === null) p.push({ campo: `${c.id}.${i}.${col.id}`, rotulo: `${nome}: ${col.rotulo}`, tipo: "verificar", texto: `"${cv}" não é um número.` });
+          const caminho = `${c.id}.${i}.${col.id}`;
+          const exigido = col.calculo || (!!col.mostrarSe && !col.mostrarSe.nao && c.colunas.some((x) => x.id === "diametro" && x.calculo));
+          if (exigido && !cv.trim()) p.push({ campo: caminho, rotulo: `${nome}: ${col.rotulo}`, tipo: "falta", texto: "Em branco: usado no cálculo." });
+          if (col.tipo === "numero" && cv.trim()) {
+            const n = numeroDe(cv);
+            if (n === null) p.push({ campo: caminho, rotulo: `${nome}: ${col.rotulo}`, tipo: "verificar", texto: `"${cv}" não é um número. Digite só o número, ex.: 12,5.` });
+            else if (n === 0 && col.calculo && col.id !== "sedimentos") p.push({ campo: caminho, rotulo: `${nome}: ${col.rotulo}`, tipo: "verificar", texto: "Valor zero: confira." });
+          }
         }
         const diam = numeroDe(l.diametro || ""), alt = numeroDe(l.altura || ""), sed = numeroDe(l.sedimentos || "");
         const colDiam = c.colunas.find((x) => x.id === "diametro");
         if (colDiam && colDiam.tipo === "numero" && colDiam.unidade === "m" && diam != null && diam > 150 && circular)
-          p.push({ campo: `${c.id}.${i}.diametro`, rotulo: `${nome}: Diâmetro`, tipo: "verificar", texto: `${l.diametro} m parece estar em mm ou cm.` });
+          p.push({ campo: `${c.id}.${i}.diametro`, rotulo: `${nome}: Diâmetro`, tipo: "verificar", texto: `${l.diametro} m parece estar em cm ou mm. O diâmetro é em metros (ex.: 12,5).` });
+        if (colDiam && colDiam.tipo === "numero" && colDiam.unidade === "mm" && diam != null && (diam < 25 || diam > 5000))
+          p.push({ campo: `${c.id}.${i}.diametro`, rotulo: `${nome}: Diâmetro`, tipo: "verificar", texto: `${l.diametro} mm: confira, o diâmetro do duto é em milímetros (ex.: 300).` });
         if (alt != null && sed != null && sed / 100 > alt)
-          p.push({ campo: `${c.id}.${i}.sedimentos`, rotulo: `${nome}: Sedimentos`, tipo: "verificar", texto: `Sedimentos (${l.sedimentos} cm) maiores que a altura do tanque (${l.altura} m).` });
+          p.push({ campo: `${c.id}.${i}.sedimentos`, rotulo: `${nome}: Sedimento`, tipo: "verificar", texto: `O sedimento (${l.sedimentos} cm) está maior que a altura do tanque (${l.altura} m). Confira as unidades.` });
       });
       continue;
     }
     if (c.calculo && vazio(v)) p.push({ campo: c.id, rotulo: c.rotulo, tipo: "falta", texto: "Em branco: usado no cálculo." });
-    if (c.tipo === "numero" && typeof v === "string" && v.trim() && numeroDe(v) === null)
-      p.push({ campo: c.id, rotulo: c.rotulo, tipo: "verificar", texto: `"${v}" não é um número.` });
+    if (c.tipo === "numero" && typeof v === "string" && v.trim() && (c.hora ? horaDe(v) : numeroDe(v)) === null)
+      p.push({ campo: c.id, rotulo: c.rotulo, tipo: "verificar", texto: c.hora ? `"${v}" não é uma hora (0 a 24).` : `"${v}" não é um número.` });
+    if (c.tipo === "simnao" && c.detalhe?.numero && v === (c.detalhe.quando || "sim")) {
+      const dv = r[`${c.id}__detalhe`];
+      if (typeof dv === "string" && dv.trim() && numeroDe(dv) === null)
+        p.push({ campo: `${c.id}__detalhe`, rotulo: `${c.rotulo} (${c.detalhe.rotulo})`, tipo: "verificar", texto: `"${dv}" não é um número.` });
+    }
   }
-  const ini = numeroDe(r.seg_hora_inicio as string), fim = numeroDe(r.seg_hora_fim as string);
-  if (ini != null && fim != null && fim <= ini) p.push({ campo: "seg_hora_fim", rotulo: "Horário de trabalho", tipo: "verificar", texto: "O fim do horário é antes do início." });
-  if (ini != null && (ini < 0 || ini > 24)) p.push({ campo: "seg_hora_inicio", rotulo: "Horário de trabalho", tipo: "verificar", texto: "Hora fora de 0 a 24." });
+  const ini = horaDe(r.seg_hora_inicio), fim = horaDe(r.seg_hora_fim);
+  if (ini != null && fim != null && fim <= ini) p.push({ campo: "seg_hora_fim", rotulo: "Horário de trabalho", tipo: "verificar", texto: "O fim precisa ser depois do início." });
+  const email = typeof r.resp_email === "string" ? r.resp_email.trim() : "";
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) p.push({ campo: "resp_email", rotulo: "Seu e-mail", tipo: "verificar", texto: "E-mail incompleto." });
   if (r.seg_energia === "nao") p.push({ campo: "seg_energia", rotulo: "Energia elétrica", tipo: "custo", texto: "Sem energia no local: entra gerador e combustível." });
   if (r.seg_banheiro === "nao") p.push({ campo: "seg_banheiro", rotulo: "Banheiro e vestiário", tipo: "custo", texto: "Sem banheiro: entra banheiro químico." });
-  if (r.descarte === "separacao") p.push({ campo: "descarte", rotulo: "Descarte", tipo: "custo", texto: "Descarte com separação: entram geobag, floculante e polímero." });
+  if (r.descarte === "separacao" && camposDe(d).some((c) => c.id === "descarte" && campoVisivel(c, r)))
+    p.push({ campo: "descarte", rotulo: "Descarte", tipo: "custo", texto: "Descarte com separação: entram geobag, floculante e polímero." });
   if (r.seg_integracao === "sim") p.push({ campo: "seg_integracao", rotulo: "Integração", tipo: "custo", texto: `Integração de ${r.seg_integracao__detalhe || "?"} dia(s): entra a fase de integração.` });
   return p;
 }
 
-/** Valor legível para listas e histórico de correções. */
+/** Valor legível para listas e histórico de correções. `campo` pode ser o
+ *  id ou o complemento ("seg_integracao__detalhe", "material__outro"). */
 export function textoDoValor(d: DefinicaoQuestionario, campo: string, v: Valor | undefined): string {
   if (v == null) return "—";
-  const c = camposDe(d).find((x) => x.id === campo);
+  const base = campo.replace(/__(outro|detalhe)$/, "");
+  const c = camposDe(d).find((x) => x.id === base);
+  if (base !== campo) {
+    if (typeof v !== "string" || !v.trim()) return "—";
+    const un = campo.endsWith("__detalhe") && c?.tipo === "simnao" ? c.detalhe?.unidade : undefined;
+    return un ? `${v} ${un}` : v;
+  }
   const rotuloOp = (ops: Opcao[], x: string) => ops.find((o) => o.valor === x)?.rotulo || (x === "outro" ? "Outro" : x);
   if (Array.isArray(v)) {
     if (v.length && typeof v[0] === "object") return `${v.length} linha(s)`;
@@ -425,8 +524,14 @@ export function textoDoValor(d: DefinicaoQuestionario, campo: string, v: Valor |
   if (typeof v !== "string" || !v.trim()) return "—";
   if (c?.tipo === "simnao") return v === "sim" ? "Sim" : v === "nao" ? "Não" : "—";
   if (c?.tipo === "escolha") return rotuloOp(c.opcoes, v);
-  if (c?.tipo === "numero") return `${v} ${c.unidade}`;
+  if (c?.tipo === "numero") return c.hora && horaDe(v) != null ? textoHora(horaDe(v)!) : `${v} ${c.unidade}`;
   return v;
+}
+
+/** 7,5 → "07:30". */
+export function textoHora(h: number): string {
+  const hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
 /** Valor num caminho: "campo" ou "tabela.linha.coluna". */

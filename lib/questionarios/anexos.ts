@@ -13,9 +13,12 @@ export interface Anexo { id: string; nome: string; mime: string; tamanho: number
 
 const pasta = (questionarioId: string) => `questionarios/${questionarioId}/`;
 
-export async function listarAnexos(questionarioId: string): Promise<Anexo[]> {
-  const { data } = await getSupabaseAdmin().from("gp_questionario_anexos")
-    .select("id, nome, mime, tamanho, enviado_pelo_cliente, criado_em").eq("questionario_id", questionarioId).order("criado_em");
+/** soDoCliente: no link público, o cliente vê e remove só o que ele enviou. */
+export async function listarAnexos(questionarioId: string, opts: { soDoCliente?: boolean } = {}): Promise<Anexo[]> {
+  let q = getSupabaseAdmin().from("gp_questionario_anexos")
+    .select("id, nome, mime, tamanho, enviado_pelo_cliente, criado_em").eq("questionario_id", questionarioId);
+  if (opts.soDoCliente) q = q.eq("enviado_pelo_cliente", true);
+  const { data } = await q.order("criado_em");
   return ((data || []) as any[]).map((a) => ({ ...a, tamanho: Number(a.tamanho) }));
 }
 
@@ -55,10 +58,11 @@ export async function registrarAnexo(
 }
 
 /** Remove um anexo (registro e arquivo). */
-export async function removerAnexo(questionarioId: string, anexoId: unknown): Promise<boolean> {
+export async function removerAnexo(questionarioId: string, anexoId: unknown, opts: { soDoCliente?: boolean } = {}): Promise<boolean> {
   if (typeof anexoId !== "string") return false;
-  const { data } = await getSupabaseAdmin().from("gp_questionario_anexos").delete()
-    .eq("id", anexoId).eq("questionario_id", questionarioId).select("caminho");
+  let q = getSupabaseAdmin().from("gp_questionario_anexos").delete().eq("id", anexoId).eq("questionario_id", questionarioId);
+  if (opts.soDoCliente) q = q.eq("enviado_pelo_cliente", true);
+  const { data } = await q.select("caminho");
   const caminhos = ((data || []) as any[]).map((x) => x.caminho);
   await removerArquivos(caminhos);
   return caminhos.length > 0;

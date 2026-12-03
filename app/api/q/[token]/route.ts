@@ -21,10 +21,10 @@ export async function GET(_req: NextRequest, { params }: { params: { token: stri
   const editavel = editavelPeloCliente(q.situacao);
   return NextResponse.json({
     ok: true, tipo: q.tipo, cliente: q.orgao?.razao_social || null, situacao: q.situacao, editavel,
-    respondido_em: q.respondido_em,
+    respondido_em: q.respondido_em, atualizado_em: q.atualizado_em,
     // Depois que a revisão começa, o cliente não vê mais as respostas (só a confirmação de recebimento).
     respostas: editavel ? q.respostas || {} : null,
-    anexos: editavel ? await listarAnexos(q.id) : [],
+    anexos: editavel ? await listarAnexos(q.id, { soDoCliente: true }) : [],
   });
 }
 
@@ -35,6 +35,8 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
   if (texto.length > LIMITE_CORPO) return NextResponse.json({ erro: "Respostas grandes demais." }, { status: 413 });
   let corpo: Record<string, unknown> = {};
   try { corpo = JSON.parse(texto); } catch { return NextResponse.json({ erro: "Dados inválidos." }, { status: 400 }); }
+  if (!corpo.respostas || typeof corpo.respostas !== "object" || Array.isArray(corpo.respostas))
+    return NextResponse.json({ erro: "Dados inválidos." }, { status: 400 });
   const q = await buscar(params.token);
   if (!q) return naoEncontrado();
   if (!editavelPeloCliente(q.situacao)) {

@@ -105,11 +105,14 @@ export default function PropostasPage() {
             <p className="detalhe" style={{ margin: "6px 0 0" }}>Locais diferentes viram propostas separadas (a mobilização muda).</p>
           </div>
         )}
-        <button type="submit" className="btn-azul" style={{ marginTop: 12 }} disabled={criando || !marcados.size}>{criando ? "Calculando…" : "Calcular proposta"}</button>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 12 }}>
+          <button type="submit" className="btn-azul" disabled={criando || !marcados.size}>{criando ? "Calculando…" : "Calcular proposta"}</button>
+          {!criando && !marcados.size && <span className="detalhe">{orgaoId ? "Marque ao menos um questionário revisado." : "Escolha o cliente."}</span>}
+        </div>
       </form>
 
       <div className="card">
-        {carregando ? <p className="vazio">Carregando…</p> : itens.length === 0 ? <p className="vazio">Nenhuma proposta.</p> : (
+        {carregando ? <p className="vazio">Carregando…</p> : itens.length === 0 ? <p className="vazio">Nenhuma proposta ainda. Escolha um cliente acima e marque os questionários revisados para calcular a primeira.</p> : (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {itens.map((p) => (
               <li key={p.id} style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderTop: "1px solid var(--borda)", flexWrap: "wrap" }}>
