@@ -1,0 +1,37 @@
+/* Questionário de serviço — formulário do cliente e revisão do Comercial. */
+.secao { background: var(--bg-card); border: 1px solid var(--borda); border-radius: 12px; padding: 18px 20px; margin-bottom: 16px; }
+.secao h2 { font-size: 17px; margin: 0 0 4px; color: var(--texto); }
+.secaoDesc { font-size: 13px; color: var(--texto-suave); margin: 0 0 12px; }
+.campo { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--borda); min-width: 0; }
+.campo:first-of-type { border-top: 0; }
+.rotulo { font-weight: 600; font-size: 14px; color: var(--texto); }
+.ajuda { font-size: 12px; color: var(--texto-suave); }
+.obrigatorio { color: var(--primaria); font-weight: 700; font-size: 11px; margin-left: 6px; }
+.entrada {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--borda);
+  background: var(--input-bg); color: var(--texto); font: inherit; font-size: 15px; min-width: 0;
+}
+.entrada:focus { outline: 2px solid var(--primaria); outline-offset: 1px; }
+.comUnidade { display: flex; align-items: center; gap: 8px; max-width: 260px; }
+.unidade { font-size: 13px; color: var(--texto-suave); white-space: nowrap; }
+.opcoes { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.opcao { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; cursor: pointer; padding: 4px 0; }
+.opcao input { width: 18px; height: 18px; accent-color: var(--primaria); margin: 0; }
+.linhas { display: flex; flex-direction: column; gap: 12px; }
+.linha { border: 1px solid var(--borda); border-radius: 10px; padding: 12px; background: var(--bg-suave); }
+.linhaTopo { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.linhaTopo strong { font-size: 14px; }
+.gradeColunas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.gradeColunas label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--texto-suave); min-width: 0; }
+.botaoTexto { background: none; border: 0; color: var(--primaria); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 0; }
+.botaoTexto:hover { text-decoration: underline; }
+.remover { color: var(--perigo); }
+/* Revisão: valor do cliente quando diferente e destaque de pendência. */
+.doCliente { font-size: 12px; color: var(--pendente); }
+.marcado { box-shadow: inset 3px 0 0 var(--pendente); padding-left: 10px; }
+.corrigido { border-color: var(--pendente) !important; }
+.nota { background: var(--primaria-claro); color: var(--texto); border-radius: 10px; padding: 12px 14px; font-size: 14px; margin-bottom: 16px; }
+@media (max-width: 600px) {
+  .secao { padding: 14px; }
+  .gradeColunas { grid-template-columns: 1fr 1fr; }
+}
