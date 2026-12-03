@@ -32,10 +32,14 @@ export async function removerArquivos(caminhos: string[]): Promise<void> {
   if (error) console.warn(`[aviso] arquivos não removidos do storage: ${error.message}`);
 }
 
-/** Remove acentos e caracteres inválidos para o header Content-Disposition. */
+/** Nome só com ASCII imprimível para o filename= do Content-Disposition
+ *  (o header HTTP não aceita caracteres acima de 255: travessão "—", aspas
+ *  curvas, emoji…). Acentos saem; travessões viram "-"; o resto vira espaço. */
 export function nomeDownload(nome: string): string {
-  const ascii = nome.normalize("NFKD").replace(/[̀-ͯ]/g, "");
-  return ascii.replace(/["\\/:*?<>|]/g, "").trim() || "documento";
+  const ascii = nome.normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/[‐-―−]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, "")
+    .replace(/[^\x20-\x7e]/g, " ");
+  return ascii.replace(/["\\/:*?<>|]/g, " ").replace(/ {2,}/g, " ").trim() || "documento";
 }
 
 /** Resposta de download de um arquivo binário. */
@@ -44,7 +48,8 @@ export function respostaArquivo(conteudo: Buffer, nome: string, mime: string): R
     status: 200,
     headers: {
       "Content-Type": mime,
-      "Content-Disposition": `attachment; filename="${nomeDownload(nome)}"`,
+      // filename= em ASCII; o nome original (com acento e travessão) vai no filename* (RFC 5987).
+      "Content-Disposition": `attachment; filename="${nomeDownload(nome)}"; filename*=UTF-8''${encodeURIComponent(nome.replace(/["\\/:*?<>|]/g, " ").replace(/ {2,}/g, " ").trim() || "documento")}`,
     },
   });
 }
