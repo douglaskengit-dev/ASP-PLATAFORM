@@ -17,7 +17,7 @@ import {
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
 import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas/situacao";
-import { acoesPossiveis, aprovaProposta, PEDE_MOTIVO, ROTULO_ACAO, VALIDADE_PADRAO, type AcaoProposta } from "@/lib/propostas/fluxo";
+import { acoesPossiveis, aprovaProposta, PEDE_MOTIVO, resultadoDaResposta, ROTULO_ACAO, VALIDADE_PADRAO, type AcaoProposta } from "@/lib/propostas/fluxo";
 
 interface Proposta {
   id: string; titulo: string; situacao: SituacaoProposta; local: string | null; cliente: string | null;
@@ -26,6 +26,7 @@ interface Proposta {
   validade_dias: number | null; condicoes: string | null;
   aprovacao_pedida_em: string | null; aprovacao_pedida_por: string | null; aprovado_em: string | null; aprovado_por: string | null;
   enviada_em: string | null; enviada_por: string | null; tem_documento: boolean;
+  itens_aceitos: string[] | null; valor_aceito: number | null; resposta_em: string | null; resposta_por: string | null; resposta_obs: string | null;
 }
 interface Historico { de: string; para: string; motivo: string | null; por: string | null; em: string }
 interface Oportunidade { id: string; titulo: string }
@@ -167,7 +168,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         {" · "}{p.questionarios.map((q) => QUESTIONARIOS[q.tipo]?.titulo || q.tipo).join(", ")}
         {" · "}atualizada em {new Date(p.atualizado_em).toLocaleString("pt-BR")}{p.atualizado_por ? ` por ${p.atualizado_por}` : ""}
       </p>
-      <PainelSituacao p={p} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades}
+      <PainelSituacao p={p} itens={res.itens} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades}
         onFeito={async (m) => { setOk(m); setErro(null); await carregar(); }} onErro={setErro} />
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
@@ -266,7 +267,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <tbody>
             {res.itens.length === 0 && <tr><td colSpan={6} className="vazio" style={{ padding: 16 }}>Nenhum serviço calculado: confira se os questionários têm equipamentos informados.</td></tr>}
             {res.itens.map((i) => (
-              <LinhaItem key={i.id} i={i} aj={ajustes[i.id] || {}} aberto={aberto === i.id} editavel={!!editavel} margemMinima={t.margemMinima}
+              <LinhaItem key={i.id} i={i} aceito={p.itens_aceitos ? p.itens_aceitos.includes(i.id) : null} aj={ajustes[i.id] || {}} aberto={aberto === i.id} editavel={!!editavel} margemMinima={t.margemMinima}
                 onAbrir={() => setAberto(aberto === i.id ? null : i.id)} onMudar={(patch) => mudar(i.id, patch)} />
             ))}
           </tbody>
@@ -306,8 +307,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   );
 }
 
-function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: {
-  i: ItemCalculado; aj: AjusteItem; aberto: boolean; editavel: boolean; margemMinima: number;
+function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: {
+  i: ItemCalculado; aceito: boolean | null; aj: AjusteItem; aberto: boolean; editavel: boolean; margemMinima: number;
   onAbrir: () => void; onMudar: (patch: Partial<AjusteItem>) => void;
 }) {
   const apagado = i.removido;
@@ -336,6 +337,8 @@ function LinhaItem({ i, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: 
             {i.estimado && <Etiqueta cor="var(--pendente)">estimado</Etiqueta>}
             {i.ajustado && <Etiqueta cor="var(--texto-suave)">ajustado</Etiqueta>}
             {apagado && <Etiqueta cor="var(--perigo)">removido</Etiqueta>}
+            {aceito === true && !apagado && <Etiqueta cor="var(--sucesso)">aceito</Etiqueta>}
+            {aceito === false && !apagado && <Etiqueta cor="var(--texto-suave)">não aceito</Etiqueta>}
           </span>
           {i.nota && <span className="detalhe" style={{ display: "block" }}>{i.nota}</span>}
         </td>
@@ -461,8 +464,8 @@ function Extras({ extras, onMudar }: { extras: { descricao: string; valor: numbe
 }
 
 /** Situação da proposta e as ações possíveis (aprovação e envio). */
-function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito, onErro }: {
-  p: Proposta; perfil: string | null; abaixoMinimo: boolean; sujo: boolean; oportunidades: Oportunidade[];
+function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, onFeito, onErro }: {
+  p: Proposta; itens: ItemCalculado[]; perfil: string | null; abaixoMinimo: boolean; sujo: boolean; oportunidades: Oportunidade[];
   onFeito: (msg: string) => void | Promise<void>; onErro: (e: string | null) => void;
 }) {
   const [aberta, setAberta] = useState<AcaoProposta | null>(null);
@@ -470,6 +473,11 @@ function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito,
   const [dataEnvio, setDataEnvio] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
   const [processo, setProcesso] = useState<string>(p.processo_id || (oportunidades[0]?.id ?? "novo"));
   const [ocupado, setOcupado] = useState(false);
+  const servicos = itens.filter((i) => i.tipo === "servico" && !i.removido);
+  const [aceitos, setAceitos] = useState<Set<string>>(() => new Set(servicos.filter((i) => !i.opcional).map((i) => i.id)));
+  const [dataResposta, setDataResposta] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }));
+  const previa = resultadoDaResposta(itens, Array.from(aceitos));
+  const recusa = aberta === "responder" && previa.situacao === "recusada";
   const acoes = acoesPossiveis({ situacao: p.situacao, perfil, abaixoMinimo });
   const dataBr = (s: string | null) => (s ? new Date(s).toLocaleString("pt-BR") : "");
 
@@ -478,7 +486,10 @@ function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito,
     try {
       const r = await fetch(`/api/propostas/${p.id}/situacao`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acao, motivo, envio: acao === "enviar" ? { data: dataEnvio, processoId: processo === "nenhuma" ? null : processo } : undefined }),
+        body: JSON.stringify({
+          acao, motivo, envio: acao === "enviar" ? { data: dataEnvio, processoId: processo === "nenhuma" ? null : processo } : undefined,
+          resposta: acao === "responder" ? { aceitos: Array.from(aceitos), data: dataResposta } : undefined,
+        }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { onErro(d.erro || "Falha."); return; }
@@ -487,8 +498,10 @@ function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito,
         pedir_aprovacao: "Enviada para a aprovação da Gerência.", aprovar: "Proposta aprovada.", devolver: "Proposta devolvida ao Comercial.",
         reabrir: "A proposta voltou para rascunho.", cancelar: "Proposta cancelada.",
         enviar: d.versao ? `Envio registrado: versão ${d.versao} no Follow-up, com o PDF.` : "Envio registrado.",
+        responder: d.situacao === "recusada" ? "Recusa registrada." : `Resposta registrada: ${ROTULO_SITUACAO_PROPOSTA[d.situacao as SituacaoProposta] || d.situacao}, ${R$(d.valorAceito || 0)}.`,
+        desfazer_resposta: "Resposta desfeita: a proposta voltou para enviada.",
       };
-      await onFeito(msg[acao]);
+      await onFeito(d.aviso ? `${msg[acao]} ${d.aviso}` : msg[acao]);
     } finally { setOcupado(false); }
   }
 
@@ -501,9 +514,14 @@ function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito,
   if (p.situacao === "aprovada") texto = <>Aprovada{p.aprovado_por ? ` por ${p.aprovado_por} em ${dataBr(p.aprovado_em)}` : ""}. Baixe o PDF, envie ao cliente e registre o envio.</>;
   if (p.situacao === "enviada") texto = <>Enviada ao cliente em {p.enviada_em?.split("-").reverse().join("/")}{p.enviada_por ? ` por ${p.enviada_por}` : ""}.{" "}
     {p.processo_id && <Link href={`/followup?processo=${p.processo_id}`}>Ver no Follow-up</Link>}</>;
+  if (p.situacao === "aceita" || p.situacao === "aceita_parcial") texto = <>
+    {p.situacao === "aceita" ? "Aceita pelo cliente" : "Aceita em parte pelo cliente"}{p.resposta_em ? ` em ${p.resposta_em.split("-").reverse().join("/")}` : ""}:
+    {" "}<strong>{R$(p.valor_aceito || 0)}</strong>{p.resposta_obs ? ` · ${p.resposta_obs}` : ""}.{" "}
+    {p.processo_id ? <>Para criar o projeto, use <strong>Fechar ganho</strong> na <Link href={`/followup?processo=${p.processo_id}`}>oportunidade do Follow-up</Link>.</> : null}</>;
+  if (p.situacao === "recusada") texto = <>Recusada pelo cliente{p.resposta_em ? ` em ${p.resposta_em.split("-").reverse().join("/")}` : ""}{p.resposta_obs ? `: ${p.resposta_obs}` : ""}.</>;
   if (p.situacao === "cancelada") texto = "Proposta cancelada.";
 
-  const principal: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "enviar"];
+  const principal: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "enviar", "responder"];
   return (
     <div className="card" style={{ padding: "12px 18px", borderLeft: `4px solid ${p.situacao === "em_aprovacao" ? "var(--pendente)" : p.situacao === "rascunho" ? "var(--borda)" : "var(--primaria)"}` }}>
       <p style={{ margin: 0 }}>{texto}</p>
@@ -538,19 +556,50 @@ function PainelSituacao({ p, perfil, abaixoMinimo, sujo, oportunidades, onFeito,
               <p className="detalhe" style={{ margin: 0 }}>Envie o PDF ao cliente pelo seu e-mail; aqui fica registrado o envio. Depois disso a proposta não muda mais: para outro valor, faça uma nova proposta.</p>
             </>
           )}
-          {aberta !== "enviar" && aberta !== "aprovar" && aberta !== "reabrir" && (
+          {aberta === "responder" && (
+            <>
+              <span className="detalhe">Marque os serviços que o cliente aceitou. Mobilização e integração entram com qualquer serviço aceito; nada marcado = recusada.</span>
+              <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                {servicos.map((i) => (
+                  <li key={i.id}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", padding: "4px 0" }}>
+                      <input type="checkbox" checked={aceitos.has(i.id)} style={{ width: 18, height: 18 }} aria-label={`${i.titulo}${i.equipamento ? ` — ${i.equipamento}` : ""}`} onChange={(e) => setAceitos((s) => {
+                        const n = new Set(s); if (e.target.checked) n.add(i.id); else n.delete(i.id); return n;
+                      })} />
+                      <span style={{ flex: 1 }}>{i.titulo}{i.equipamento ? ` — ${i.equipamento}` : ""}{i.opcional && <span className="detalhe"> (opcional)</span>}</span>
+                      <span>{R$(i.preco)}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                <button type="button" className="btn-doc btn-sm" onClick={() => setAceitos(new Set(servicos.filter((i) => !i.opcional).map((i) => i.id)))}>Todos os principais</button>
+                <button type="button" className="btn-doc btn-sm" onClick={() => setAceitos(new Set())}>Nenhum (recusou)</button>
+                <strong role="status">
+                  {previa.situacao === "recusada" ? "Recusada" : `${ROTULO_SITUACAO_PROPOSTA[previa.situacao]}: ${R$(previa.valor)}`}
+                </strong>
+              </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="detalhe">Data da resposta</span>
+                <input type="date" value={dataResposta} onChange={(e) => setDataResposta(e.target.value)} style={{ maxWidth: 200 }} />
+              </label>
+              {previa.situacao !== "recusada" && <p className="detalhe" style={{ margin: 0 }}>O valor aceito passa a ser o valor da oportunidade no Follow-up, e a versão enviada fica como aceita. O preço não é recalculado: para reprecificar, faça uma nova proposta.</p>}
+            </>
+          )}
+          {aberta !== "enviar" && aberta !== "aprovar" && aberta !== "reabrir" && aberta !== "desfazer_resposta" && (
             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="detalhe">{PEDE_MOTIVO.includes(aberta) ? "Motivo (obrigatório)" : "Observação para a Gerência (opcional)"}</span>
+              <span className="detalhe">{PEDE_MOTIVO.includes(aberta) || recusa ? (recusa ? "Motivo da recusa (obrigatório)" : "Motivo (obrigatório)") : aberta === "responder" ? "Observação do cliente (opcional)" : "Observação para a Gerência (opcional)"}</span>
               <textarea rows={2} maxLength={1000} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
             </label>
           )}
+          {aberta === "desfazer_resposta" && <p className="detalhe" style={{ margin: 0 }}>A proposta volta para "enviada" e a versão no Follow-up também.</p>}
           {(aberta === "aprovar" || aberta === "reabrir") && (
             <p className="detalhe" style={{ margin: 0 }}>
               {aberta === "aprovar" ? "Depois de aprovada, a proposta fica só para leitura até ser enviada (ou voltar para rascunho)." : "A aprovação é desfeita: depois de mudar, a proposta precisa ser aprovada de novo."}
             </p>
           )}
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className={aberta === "cancelar" ? "btn-perigo" : "btn-azul"} disabled={ocupado || (PEDE_MOTIVO.includes(aberta) && !motivo.trim())}
+            <button type="button" className={aberta === "cancelar" ? "btn-perigo" : "btn-azul"} disabled={ocupado || ((PEDE_MOTIVO.includes(aberta) || recusa) && !motivo.trim())}
               onClick={() => executar(aberta)}>{ocupado ? "Aguarde…" : `Confirmar: ${ROTULO_ACAO[aberta].toLowerCase()}`}</button>
             <button type="button" className="btn-doc" disabled={ocupado} onClick={() => setAberta(null)}>Voltar</button>
           </div>

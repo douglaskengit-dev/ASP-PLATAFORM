@@ -295,3 +295,26 @@ test("documento: gera o PDF", async () => {
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   if (process.env.SALVAR_PDF) fs.writeFileSync(process.env.SALVAR_PDF, pdf);
 });
+
+test("resposta do cliente: total, parcial, recusa; mobilização e integração entram sozinhas", () => {
+  const itens = [
+    { id: "mobilizacao", tipo: "mobilizacao", preco: 1000, opcional: false, removido: false },
+    { id: "integracao", tipo: "integracao", preco: 500, opcional: false, removido: false },
+    { id: "s1", tipo: "servico", preco: 10000, opcional: false, removido: false },
+    { id: "s2", tipo: "servico", preco: 20000, opcional: false, removido: false },
+    { id: "s3", tipo: "servico", preco: 5000, opcional: true, removido: false },
+    { id: "s4", tipo: "servico", preco: 7000, opcional: false, removido: true },
+  ];
+  const tudo = fluxo.resultadoDaResposta(itens, ["s1", "s2"]);
+  assert.equal(tudo.situacao, "aceita");
+  assert.equal(tudo.valor, 31500);
+  assert.deepEqual(tudo.aceitos.sort(), ["integracao", "mobilizacao", "s1", "s2"]);
+  assert.equal(fluxo.resultadoDaResposta(itens, ["s1", "s2", "s3"]).valor, 36500);
+  const parte = fluxo.resultadoDaResposta(itens, ["s2", "s4", "xx"]);
+  assert.equal(parte.situacao, "aceita_parcial");
+  assert.equal(parte.valor, 21500, "removido e id desconhecido não contam");
+  assert.deepEqual(fluxo.resultadoDaResposta(itens, []), { situacao: "recusada", aceitos: [], valor: 0 });
+  assert.deepEqual(fluxo.transicao("responder", { situacao: "aprovada", perfil: "admin", abaixoMinimo: false }).erro ? 1 : 0, 1);
+  assert.deepEqual(fluxo.transicao("desfazer_resposta", { situacao: "aceita_parcial", perfil: "comercial", abaixoMinimo: false }), { para: "enviada" });
+  assert.deepEqual(fluxo.acoesPossiveis({ situacao: "enviada", perfil: "comercial", abaixoMinimo: false }).sort(), ["cancelar", "responder"]);
+});

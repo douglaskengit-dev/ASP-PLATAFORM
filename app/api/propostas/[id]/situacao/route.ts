@@ -7,7 +7,7 @@ import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { dataIsoValida, hojeBrasil, podeUsarCrm } from "@/lib/validacao";
 import { lerLogo, nomeDoPdf, recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import { gerarPdfProposta } from "@/lib/propostas/documento";
-import { ehAcaoProposta, PEDE_MOTIVO, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
+import { ehAcaoProposta, PEDE_MOTIVO, resultadoDaResposta, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
 import type { Parametros } from "@/lib/propostas/calculo";
 import { formatarMoeda } from "@/lib/extenso";
 
@@ -16,8 +16,10 @@ export const maxDuration = 60;
 
 const MSG_MIGRACAO = "A aprovação e o envio da proposta precisam da migração 20261209100000_asp_propostas_aprovacao no Supabase. Peça ao administrador para rodá-la.";
 const ETAPA_PROPOSTA = 3; // Follow-up: "Proposta"
+const MSG_MIGRACAO_RESPOSTA = "A resposta do cliente precisa da migração 20261210100000_asp_propostas_resposta no Supabase. Peça ao administrador para rodá-la.";
 
-/** Muda a situação da proposta. Body: { acao, motivo?, envio?: { data, processoId } }.
+/** Muda a situação da proposta. Body: { acao, motivo?, envio?: { data, processoId }, resposta?: { aceitos, data } }.
+ *  resposta: ids dos itens que o cliente aceitou (mobilização e integração entram sozinhas); nenhum = recusada.
  *  processoId: id de uma oportunidade aberta do cliente, "novo" (cria uma) ou
  *  vazio (sem Follow-up). A mudança é gravada pela chave de serviço depois de
  *  conferir o perfil (fluxo em lib/propostas/fluxo.ts). */
@@ -50,7 +52,29 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const admin = getSupabaseAdmin();
   const agora = new Date().toISOString();
-  const mud: Record<string, unknown> = { situacao: t.para, atualizado_por: profile.id, atualizado_em: agora };
+  let para = t.para;
+  const mud: Record<string, unknown> = { atualizado_por: profile.id, atualizado_em: agora };
+  let valorAceito: number | null = null;
+  let dataResposta = hojeBrasil();
+  if (acao === "responder" || acao === "desfazer_resposta") {
+    if (p.itens_aceitos === undefined) return NextResponse.json({ erro: MSG_MIGRACAO_RESPOSTA }, { status: 409 });
+  }
+  if (acao === "responder") {
+    const resp = (corpo.resposta && typeof corpo.resposta === "object" ? corpo.resposta : {}) as Record<string, unknown>;
+    const ids = Array.isArray(resp.aceitos) ? resp.aceitos.filter((x): x is string => typeof x === "string") : [];
+    if (typeof resp.data === "string" && resp.data) {
+      if (!dataIsoValida(resp.data) || resp.data > hojeBrasil()) return NextResponse.json({ erro: "Data da resposta inválida (não pode ser futura)." }, { status: 400 });
+      if (p.enviada_em && resp.data < p.enviada_em) return NextResponse.json({ erro: "A resposta não pode ser antes do envio." }, { status: 400 });
+      dataResposta = resp.data;
+    }
+    const res = resultadoDaResposta(r.itens, ids);
+    if (res.situacao === "recusada" && !motivo) return NextResponse.json({ erro: "Informe o motivo da recusa." }, { status: 400 });
+    para = res.situacao;
+    valorAceito = res.situacao === "recusada" ? null : res.valor;
+    Object.assign(mud, { itens_aceitos: res.aceitos, valor_aceito: valorAceito, resposta_em: dataResposta, resposta_por: profile.id, resposta_obs: motivo || null });
+  }
+  if (acao === "desfazer_resposta") Object.assign(mud, { itens_aceitos: null, valor_aceito: null, resposta_em: null, resposta_por: null, resposta_obs: null });
+  mud.situacao = para;
   if (acao === "pedir_aprovacao") Object.assign(mud, { aprovacao_pedida_em: agora, aprovacao_pedida_por: profile.id, aprovado_em: null, aprovado_por: null });
   if (acao === "aprovar") Object.assign(mud, { aprovado_em: agora, aprovado_por: profile.id });
   if (acao === "devolver" || acao === "reabrir") Object.assign(mud, { aprovado_em: null, aprovado_por: null });
@@ -90,9 +114,38 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     extra = res;
   }
 
-  await admin.from("gp_proposta_historico").insert({ proposta_id: p.id, de: p.situacao, para: t.para, motivo: motivo || null, por: profile.id });
+  // Resposta: a versão da proposta no Follow-up acompanha (aceita / recusada) e o valor da oportunidade vira o aceito.
+  if ((acao === "responder" || acao === "desfazer_resposta") && p.processo_versao_id && p.processo_id) {
+    const aviso = await sincronizarFollowup(supabase, {
+      processoId: p.processo_id, versaoId: p.processo_versao_id, profileId: profile.id, data: dataResposta,
+      situacao: acao === "desfazer_resposta" ? "enviada" : para === "recusada" ? "recusada" : "aceita",
+      valor: acao === "desfazer_resposta" ? r.totais.preco : valorAceito,
+    });
+    if (aviso) extra.aviso = aviso;
+  }
+
+  await admin.from("gp_proposta_historico").insert({ proposta_id: p.id, de: p.situacao, para, motivo: motivo || null, por: profile.id });
   await avisar(acao, p, profile, motivo).catch(() => undefined);
-  return NextResponse.json({ ok: true, situacao: t.para, ...extra });
+  return NextResponse.json({ ok: true, situacao: para, valorAceito, ...extra });
+}
+
+/** Versão da proposta no Follow-up: situação e valor da oportunidade. Devolve um aviso se não conseguir. */
+async function sincronizarFollowup(supabase: ReturnType<typeof getSupabaseRouteClient>, a: {
+  processoId: string; versaoId: string; profileId: string; data: string; situacao: "enviada" | "aceita" | "recusada"; valor: number | null;
+}): Promise<string | null> {
+  if (a.situacao === "aceita") {
+    // Só uma versão aceita por oportunidade.
+    await supabase.from("gp_processo_propostas").update({ situacao: "enviada", situacao_em: null, situacao_por: null })
+      .eq("processo_id", a.processoId).eq("situacao", "aceita").neq("id", a.versaoId);
+  }
+  const enviada = a.situacao === "enviada";
+  const { data, error } = await supabase.from("gp_processo_propostas")
+    .update({ situacao: a.situacao, situacao_em: enviada ? null : a.data, situacao_por: enviada ? null : a.profileId })
+    .eq("id", a.versaoId).select("id");
+  if (error || !data?.length) return "A resposta foi registrada, mas a versão no Follow-up não foi atualizada (talvez tenha sido apagada).";
+  if (a.valor != null && a.situacao !== "recusada")
+    await supabase.from("gp_processos").update({ valor: a.valor, updated_at: new Date().toISOString() }).eq("id", a.processoId);
+  return null;
 }
 
 async function registrarEnvio(a: {
