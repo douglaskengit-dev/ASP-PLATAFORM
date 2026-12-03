@@ -41,12 +41,9 @@ npm run dev                     # http://localhost:3000
 - [x] Upload de TR no processo (`/api/processos/[id]/tr`) e downloads
       (`/api/processos/[id]/download/[tr|proposta|resumo|oficio]`)
 - [x] Catálogo de ofícios para o drop (`/api/oficios` — só os não vinculados)
-- [x] Geração híbrida da proposta (D7): `POST /api/processos/[id]/gerar` —
-      IA gera o conteúdo (lib/proposta) e o DOCX sai com timbrado FIA
-      (Proposta + Resumo; PDF escaneado cai para leitura nativa pela IA;
-      TR em DOCX extraído via mammoth)
-- [x] Gancho D8: achados da análise vinculada (`cadastro_tr_id`) entram como
-      contexto do prompt da proposta
+- [ ] ~~Geração híbrida da proposta a partir do TR (D7/D8)~~ — removida em
+      dezembro/2026: vinha do sistema anterior e não era mais usada. A geração
+      de propostas será refeita no módulo de Proposta do Comercial.
 - [x] Gerador de ofícios em TS (D9): `POST /api/oficio` — layout FIA fiel ao
       oficio.py (Garamond 11, listas romanas/alfabéticas), grava no catálogo
       `gp_oficios` + storage e devolve o .docx
