@@ -374,3 +374,88 @@ test("revisão: só de proposta que já saiu, uma por proposta; substituída nã
   assert.ok("erro" in fluxo.podeRevisar({ situacao: "enviada", substituida_por: "x" }));
   assert.deepEqual(fluxo.acoesPossiveis({ situacao: "substituida", perfil: "admin", abaixoMinimo: false }), []);
 });
+
+// Avaliador mínimo das fórmulas da planilha (ROUND, SUM, SUMIFS, MAXIFS, MAX, IF):
+// recalcula tudo a partir das fórmulas, sem usar os valores gravados.
+function avaliar(wb) {
+  const XLSX = require("xlsx");
+  const memo = new Map();
+  const V = (sh, a) => {
+    const k = `${sh}!${a}`;
+    if (memo.has(k)) return memo.get(k);
+    const c = wb.Sheets[sh][a];
+    let v = !c ? 0 : c.f ? calc(sh, c.f) : c.v;
+    memo.set(k, v); return v;
+  };
+  const R = (sh, a, b) => {
+    const r = XLSX.utils.decode_range(`${a}:${b}`); const out = [];
+    for (let i = r.s.r; i <= r.e.r; i++) for (let j = r.s.c; j <= r.e.c; j++) out.push(V(sh, XLSX.utils.encode_cell({ r: i, c: j })));
+    return out;
+  };
+  const casa = (v, crit) => (typeof crit === "string" && crit.startsWith("<>") ? v !== crit.slice(2) : v === crit);
+  const filtrar = (vals, pares) => vals.filter((_, i) => { for (let k = 0; k < pares.length; k += 2) if (!casa(pares[k][i], pares[k + 1])) return false; return true; });
+  const F = {
+    ROUND: (x, n) => Math.round(x * 10 ** n) / 10 ** n, SUM: (a) => a.reduce((s, x) => s + (+x || 0), 0), MAX: (...a) => Math.max(...a.flat()),
+    IF: (c, a, b) => (c ? a : b), SUMIFS: (a, ...p) => filtrar(a, p).reduce((s, x) => s + x, 0), MAXIFS: (a, ...p) => Math.max(0, ...filtrar(a, p)),
+  };
+  function calc(sh, f) {
+    const js = f.replace(/\$/g, "")
+      .replace(/(?:('?[^'!(),+\-*/<>"]+'?)!)?([A-Z]+\d+):([A-Z]+\d+)/g, (_, s, a, b) => `R(${JSON.stringify(s ? s.replace(/'/g, "") : sh)},"${a}","${b}")`)
+      .replace(/(?:('?[^'!(),+\-*/<>"]+'?)!)?\b([A-Z]+\d+)\b(?![(\"])/g, (m, s, a, off, str) => `V(${JSON.stringify(s ? s.replace(/'/g, "") : sh)},"${a}")`);
+    return Function("R", "V", "F", `with (F) { return (${js}); }`)(R, V, F);
+  }
+  return { V, limpar: () => memo.clear() };
+}
+
+test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", () => {
+  const XLSX = require("xlsx");
+  const { gerarPlanilhaProposta } = require(path.join(RAIZ, "lib/propostas/planilha.ts"));
+  const qs = [
+    { id: "a", tipo: "agua", respostas: { servicos: ["inspecao_visual", "limpeza"], seg_integracao: "sim", seg_integracao__detalhe: "2", descarte: "separacao",
+      equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "10", altura: "5", sedimentos: "20" }, { tag: "TQ-02", formato: "circular", diametro: "6", altura: "4", sedimentos: "30" }] } },
+    { id: "c", tipo: "costado", respostas: { faces: ["costado", "teto"], equipamentos: [{ tag: "TQ-9", diametro: "20", altura: "15" }] } },
+  ];
+  const base = proposta(qs, { margemPct: 27 });
+  const lim = servicos(base).find((i) => i.equipamento === "TQ-02" && /impeza/.test(i.titulo));
+  const ajustes = { [lim.id]: { opcional: true }, [servicos(base)[0].id]: { margem: 31, extras: [{ descricao: "Andaime", valor: 1234.56 }], justificativa: "teste" },
+    [servicos(base).find((i) => i.equipamento === "TQ-9").id]: { paralelo: true } };
+  const r = proposta(qs, { margemPct: 27, ajustes });
+  const buf = gerarPlanilhaProposta({ titulo: "Teste", cliente: "C", local: "Itu / SP", situacao: "Rascunho", revisao: 2, distanciaKm: 100,
+    geradoEm: "03/12/2026", geradoPor: "G", parametros: P, rotulos: {}, ajustes, resultado: r });
+  const wb = XLSX.read(buf, { type: "buffer", cellFormula: true });
+  assert.deepEqual(wb.SheetNames, ["Resumo", "Itens", "Memória", "Tabela de preços"]);
+  const ws = wb.Sheets.Resumo;
+  const rot = (t) => Object.keys(ws).filter((a) => a.startsWith("A") && ws[a].v === t).map((a) => +a.slice(1));
+  const [lCusto] = rot("Custo"), [lPreco] = rot("Preço"), [lMargem] = rot("Margem (R$)"), [lPct] = rot("Margem (%)"), [lPrazo, lPrazoOpc] = rot("Prazo (dias)");
+  const ev = avaliar(wb);
+  const t = r.totais;
+  perto(ev.V("Resumo", `F${lCusto}`), t.custo, 0.001);
+  perto(ev.V("Resumo", `F${lPreco}`), t.preco, 0.001);
+  perto(ev.V("Resumo", `F${lMargem}`), t.margem, 0.011);
+  perto(ev.V("Resumo", `F${lPct}`), t.margemPct, 0.001);
+  assert.equal(ev.V("Resumo", `F${lPrazo}`), t.prazoDias);
+  assert.equal(ev.V("Resumo", `F${lPrazoOpc}`), t.prazoComOpcionais);
+  const [lCustoOpc] = rot("Custo").slice(1), [lPrecoOpc] = rot("Preço").slice(1);
+  perto(ev.V("Resumo", `F${lPrecoOpc}`), t.precoComOpcionais, 0.001);
+  perto(ev.V("Resumo", `F${lCustoOpc}`), t.custoComOpcionais, 0.001);
+  // Valores gravados = calculados pelas fórmulas.
+  for (const a of Object.keys(wb.Sheets.Itens)) { const c = wb.Sheets.Itens[a]; if (c.f) perto(ev.V("Itens", a), c.v, 0.001); }
+  // Simulação: impostos 25% → preço igual ao do motor com 25%.
+  ws.B7.v = 25; ev.limpar();
+  const r25 = calcularProposta({ parametros: { ...P, pct_impostos: 25 }, questionarios: qs, distanciaKm: 100, margemPct: 27, ajustes });
+  perto(ev.V("Resumo", `F${lPreco}`), r25.totais.preco, 0.001);
+  perto(ev.V("Resumo", `F${lMargem}`), r25.totais.margem, 0.011);
+});
+
+test("relatório interno: gera o PDF e troca os símbolos que a fonte não tem", async () => {
+  const { gerarRelatorioInterno, textoPdf } = require(path.join(RAIZ, "lib/propostas/relatorio.tsx"));
+  assert.equal(textoPdf("Dias = ⌈ 3,6 × 1,15 ⌉ = 5 · π × 2² — ok"), "Dias = arred. p/ cima(3,6 × 1,15) = 5 · pi × 2² — ok");
+  const qs = [{ id: "a", tipo: "agua", respostas: { servicos: ["inspecao_visual", "limpeza"], seg_integracao: "sim", equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "10", altura: "5", sedimentos: "20" }] } },
+    { id: "c", tipo: "costado", respostas: { faces: ["costado", "teto"], equipamentos: [{ tag: "TQ-9", diametro: "20", altura: "15" }] } }];
+  const r = proposta(qs);
+  const pdf = await gerarRelatorioInterno({ titulo: "Limpeza dos tanques", cliente: "Indústria Exemplo S.A.", local: "Itu / SP", situacao: "Aprovada", revisao: 2,
+    distanciaKm: 100, geradoEm: "03/12/2026 10:00", geradoPor: "Gerência", parametros: P, rotulos: { pct_impostos: { rotulo: "Impostos", unidade: "%" } },
+    ajustes: { [servicos(r)[0].id]: { justificativa: "Cliente pediu equipe reduzida." } }, resultado: r });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  if (process.env.SALVAR_RELATORIO) fs.writeFileSync(process.env.SALVAR_RELATORIO, pdf);
+});
