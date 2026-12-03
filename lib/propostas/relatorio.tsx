@@ -5,7 +5,7 @@
 import { Document, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatarMoeda } from "@/lib/extenso";
 import { ROTULO_FUNCAO, ROTULO_GRUPO, type Funcao, type ItemCalculado } from "./calculo";
-import { itensDaPlanilha, type DadosPlanilha } from "./planilha";
+import { itensDaPlanilha, type DadosConsolidado, type DadosPlanilha, type PropostaConsolidada } from "./planilha";
 
 const cor = { titulo: "#0f5cad", linha: "#c7cdd6", fraco: "#5b6472", fundo: "#eef2f7", alerta: "#b42318", aviso: "#7a5a00" };
 
@@ -57,22 +57,38 @@ function Celulas({ c, w, cab }: { c: (string | number)[]; w: (number | "flex")[]
 
 export interface DadosRelatorio extends DadosPlanilha { logo?: Buffer | null }
 
+const tituloRev = (d: DadosPlanilha) => `${d.titulo}${d.revisao > 1 ? ` (Rev. ${d.revisao})` : ""}`;
+
+function Topo({ logo, geradoEm, geradoPor }: { logo?: Buffer | null; geradoEm: string; geradoPor: string | null }) {
+  return (
+    <View style={s.topo}>
+      {logo ? <Image style={s.logo} src={{ data: logo, format: "png" }} /> : <Text style={s.marca}>ASP — Advanced Services Provider</Text>}
+      <View>
+        <Text style={s.confidencial}>RELATÓRIO INTERNO — NÃO ENVIAR AO CLIENTE</Text>
+        <Text style={[s.fraco, { textAlign: "right", fontSize: 8 }]}>Gerado em {geradoEm}{geradoPor ? ` por ${geradoPor}` : ""}</Text>
+      </View>
+    </View>
+  );
+}
+
 export function RelatorioInterno(d: DadosRelatorio) {
+  return (
+    <Document title={`Cálculo interno — ${tituloRev(d)}`} author="ASP — Advanced Services Provider">
+      <PaginaProposta {...d} />
+    </Document>
+  );
+}
+
+/** Página (com as quebras) do cálculo de uma proposta. */
+function PaginaProposta(d: DadosRelatorio & { prefixo?: string }) {
   const t = d.resultado.totais;
   const itens = itensDaPlanilha(d.resultado);
   const p = d.parametros;
-  const titulo = `${d.titulo}${d.revisao > 1 ? ` (Rev. ${d.revisao})` : ""}`;
+  const titulo = tituloRev(d);
   return (
-    <Document title={`Cálculo interno — ${titulo}`} author="ASP — Advanced Services Provider">
       <Page size="A4" style={s.pagina}>
-        <View style={s.topo}>
-          {d.logo ? <Image style={s.logo} src={{ data: d.logo, format: "png" }} /> : <Text style={s.marca}>ASP — Advanced Services Provider</Text>}
-          <View>
-            <Text style={s.confidencial}>RELATÓRIO INTERNO — NÃO ENVIAR AO CLIENTE</Text>
-            <Text style={[s.fraco, { textAlign: "right", fontSize: 8 }]}>Gerado em {d.geradoEm}{d.geradoPor ? ` por ${d.geradoPor}` : ""}</Text>
-          </View>
-        </View>
-        <Text style={s.h1}>Cálculo da proposta — {titulo}</Text>
+        <Topo logo={d.logo} geradoEm={d.geradoEm} geradoPor={d.geradoPor} />
+        <Text style={s.h1}>{d.prefixo || ""}Cálculo da proposta — {textoPdf(titulo)}</Text>
         <View style={s.dado}><Text style={s.rot}>Cliente</Text><Text>{d.cliente || "—"}</Text></View>
         <View style={s.dado}><Text style={s.rot}>Local</Text><Text>{d.local || "—"}</Text></View>
         <View style={s.dado}><Text style={s.rot}>Situação</Text><Text>{d.situacao}</Text></View>
@@ -138,12 +154,56 @@ export function RelatorioInterno(d: DadosRelatorio) {
           <Celulas key={k} c={[d.rotulos[k]?.rotulo || k, qtd(p[k]), d.rotulos[k]?.unidade || ""]} w={["flex", 80, 70]} />
         ))}
 
-        <Text style={s.rodape} fixed render={({ pageNumber, totalPages }) => `ASP · cálculo interno · ${titulo} · página ${pageNumber} de ${totalPages}`} />
+        <Text style={s.rodape} fixed render={({ pageNumber, totalPages }) => `ASP · cálculo interno · ${textoPdf(titulo)} · página ${pageNumber} de ${totalPages}`} />
       </Page>
-    </Document>
   );
 }
 
 export async function gerarRelatorioInterno(d: DadosRelatorio): Promise<Buffer> {
   return renderToBuffer(<RelatorioInterno {...d} />);
+}
+
+/** Relatório de várias propostas: 1ª página com o consolidado (uma linha
+ *  por proposta e os totais) e depois o cálculo de cada uma. */
+export function RelatorioConsolidado(c: DadosConsolidado & { logo?: Buffer | null }) {
+  const W: (number | "flex")[] = [18, "flex", 52, 70, 70, 44, 70, 70];
+  const soma = (f: (d: PropostaConsolidada) => number) => c.propostas.reduce((a, d) => a + f(d), 0);
+  const preco = soma((d) => d.resultado.totais.preco), margem = soma((d) => d.resultado.totais.margem);
+  const aceito = soma((d) => d.valorAceito || 0);
+  return (
+    <Document title={`Cálculo interno — ${c.titulo}`} author="ASP — Advanced Services Provider">
+      <Page size="A4" style={s.pagina}>
+        <Topo logo={c.logo} geradoEm={c.geradoEm} geradoPor={c.geradoPor} />
+        <Text style={s.h1}>Cálculo das propostas — {textoPdf(c.titulo)}</Text>
+        <Text style={[s.fraco, { marginBottom: 8 }]}>{textoPdf(c.filtro)} · {c.propostas.length} proposta(s) · valores sem os opcionais</Text>
+        <Celulas cab c={["Nº", "Proposta / cliente", "Situação", "Custo", "Preço", "Margem", "Margem R$", "Aceito"]} w={W} />
+        {c.propostas.map((d, k) => {
+          const t = d.resultado.totais;
+          return (
+            <Celulas key={k} w={W} c={[String(k + 1),
+              textoPdf(`${tituloRev(d)}${d.cliente ? ` · ${d.cliente}` : ""}${d.enviadaEm ? ` · enviada ${d.enviadaEm}` : ""}`),
+              d.situacao, R$(t.custo), R$(t.preco), pct(t.margemPct), R$(t.margem), d.valorAceito == null ? "—" : R$(d.valorAceito)]} />
+          );
+        })}
+        <View style={[s.linha, s.forte]} wrap={false}>
+          <Text style={{ width: 18 }} /><Text style={{ flex: 1 }}>Total</Text><Text style={{ width: 52 }} />
+          <Text style={{ width: 70, textAlign: "right" }}>{R$(soma((d) => d.resultado.totais.custo))}</Text>
+          <Text style={{ width: 70, textAlign: "right" }}>{R$(preco)}</Text>
+          <Text style={{ width: 44, textAlign: "right" }}>{pct(preco > 0 ? (margem / preco) * 100 : 0)}</Text>
+          <Text style={{ width: 70, textAlign: "right" }}>{R$(margem)}</Text>
+          <Text style={{ width: 70, textAlign: "right" }}>{R$(aceito)}</Text>
+        </View>
+        <Text style={[s.fraco, { marginTop: 6, fontSize: 8 }]}>
+          Impostos {R$(soma((d) => d.resultado.totais.impostos))} · comissão {R$(soma((d) => d.resultado.totais.comissao))} · negociação {R$(soma((d) => d.resultado.totais.negociacao))}.
+          As revisões substituídas também entram na lista e no total. O cálculo de cada proposta vem nas páginas seguintes, na mesma ordem.
+        </Text>
+        <Text style={s.rodape} fixed render={({ pageNumber, totalPages }) => `ASP · cálculo interno · ${textoPdf(c.titulo)} · página ${pageNumber} de ${totalPages}`} />
+      </Page>
+      {c.propostas.map((d, k) => <PaginaProposta key={k} {...d} logo={c.logo} prefixo={`${k + 1}. `} />)}
+    </Document>
+  );
+}
+
+export async function gerarRelatorioConsolidado(c: DadosConsolidado & { logo?: Buffer | null }): Promise<Buffer> {
+  return renderToBuffer(<RelatorioConsolidado {...c} />);
 }
