@@ -331,4 +331,22 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   é a soma dos preços, sem recalcular; vira o valor da oportunidade e a versão
   no Follow-up fica aceita (ou recusada). **Desfazer a resposta** volta para
   enviada.
-- Ainda não: "Fechar ganho" criando as OSs dos itens aceitos (9.8).
+- Fechar ganho (9.8), sem migração: `lib/propostas/plano-os.ts` (testado em
+  `npm run teste:proposta`) e rota `GET /api/propostas/aceita?processo=<id>`.
+  Se a oportunidade tem proposta aceita (toda ou em parte), o Fechar ganho
+  lista uma OS por equipamento × serviço aceito (mobilização e integração não
+  viram OS), com:
+  - identificação "TAG — serviço" e procedimento escolhido por OS (o escolhido
+    numa OS vale para as outras do mesmo serviço ainda não escolhidas);
+  - tanque da linha do questionário: formato, medidas, capacidade calculada
+    pelas medidas (aviso para conferir com a placa), origem da água
+    (rio/estação própria → "outra") e material (aço carbono, ou com
+    revestimento epóxi; inox e "outro" ficam para escolher). Duto, pig e
+    decantador não são tanque: o cadastro fica para preencher. O que mudar num
+    tanque vale para as outras OSs do mesmo equipamento;
+  - datas: um início geral; depois dos dias de integração, os serviços em
+    sequência um após o outro (dias corridos) e os em paralelo junto com o
+    primeiro. Cada OS pode ter as datas ajustadas à mão;
+  - uma data de inspeção e uma equipe para todas as OSs.
+  Cada OS pode ser desmarcada (sai da sequência). Sem proposta aceita, ou com
+  "Criar uma OS à mão", fica como antes: uma OS digitada.

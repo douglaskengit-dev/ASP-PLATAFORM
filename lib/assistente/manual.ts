@@ -156,10 +156,10 @@ Em **+ Nova versão**, informe a data de envio, até quando a proposta vale (**V
 Em **✓ Ganha**, **Fechar ganho** abre um formulário só:
 
 - **Projeto**: data do ganho, código sugerido e pedido de compra.
-- **OS**: identificação, procedimento (já vem o do título), se haverá inspeção e o tanque.
-- **Datas da Operação**: data da inspeção, período da execução e a equipe.
+- **OS**: identificação, procedimento (já vem o do título), se haverá inspeção e o tanque. Se a oportunidade tem proposta aceita, já vem uma OS por equipamento e serviço aceito, com a identificação (TAG — serviço) e o tanque preenchidos pelo questionário: confira a capacidade (calculada pelas medidas) e escolha o material quando o questionário não diz. O procedimento escolhido numa OS vale para as outras do mesmo serviço, e o que mudar num tanque vale para as outras OSs do mesmo equipamento. Desmarque a OS que não for criar agora; Criar uma OS à mão volta ao formulário de uma OS só.
+- **Datas da Operação**: data da inspeção, período da execução e a equipe. Com a proposta aceita, informe só o início da execução: as OSs são encadeadas pelos dias da proposta (depois da integração, uma após a outra; as em paralelo começam junto com a primeira), e cada OS pode ter as datas ajustadas. A data da inspeção e a equipe valem para todas.
 
-Ao confirmar, o sistema cria o projeto ligado à oportunidade, a OS e os dois agendamentos, que entram direto na agenda da Operação (a equipe é avisada; equipamentos e checklist a Operação completa na OS), e marca a oportunidade como ganha. Se algum passo for recusado, os anteriores ficam feitos e **Tentar de novo** continua de onde parou.
+Ao confirmar, o sistema cria o projeto ligado à oportunidade, as OSs e os agendamentos de cada uma, que entram direto na agenda da Operação (a equipe é avisada; equipamentos e checklist a Operação completa na OS), e marca a oportunidade como ganha. Se algum passo for recusado, os anteriores ficam feitos e **Tentar de novo** continua de onde parou.
 
 - **Só marcar como ganha**: fecha sem criar nada; depois, **📁 Abrir projeto e agendar** na ficha faz o mesmo formulário.
 - **📅 Nova OS e datas**: com o projeto já ligado, cria mais uma OS nele, já agendada.

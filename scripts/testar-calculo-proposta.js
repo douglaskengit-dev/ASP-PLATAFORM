@@ -318,3 +318,52 @@ test("resposta do cliente: total, parcial, recusa; mobilização e integração 
   assert.deepEqual(fluxo.transicao("desfazer_resposta", { situacao: "aceita_parcial", perfil: "comercial", abaixoMinimo: false }), { para: "enviada" });
   assert.deepEqual(fluxo.acoesPossiveis({ situacao: "enviada", perfil: "comercial", abaixoMinimo: false }).sort(), ["cancelar", "responder"]);
 });
+
+const plano = require(path.join(RAIZ, "lib/propostas/plano-os.ts"));
+
+test("fechar ganho: uma OS por equipamento × serviço aceito, tanque do questionário", () => {
+  const qs = [
+    { id: "a", tipo: "agua", respostas: { servicos: ["inspecao_visual", "limpeza"], origem_agua: "rio", seg_integracao: "sim", seg_integracao__detalhe: "2",
+      equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "10", altura: "5", sedimentos: "20" }, { tag: "TQ-02", formato: "retangular", comprimento: "4", largura: "3", altura: "2,5", sedimentos: "10" }] } },
+    { id: "c", tipo: "costado", respostas: { material: "aco_carbono", faces: ["costado"], equipamentos: [{ tag: "TQ-9", diametro: "20", altura: "15" }] } },
+    { id: "d", tipo: "dutos", respostas: { proposito: ["inspecao"], equipamentos: [{ tag: "L-02", diametro: "300", comprimento: "450" }] } },
+  ];
+  const r = proposta(qs);
+  const serv = servicos(r);
+  const limpezaTq2 = serv.find((i) => i.equipamento === "TQ-02" && /impeza/.test(i.titulo));
+  const aceitos = r.itens.filter((i) => i.tipo !== "servico" || i.id !== limpezaTq2.id).map((i) => i.id);
+  const { oss, diasIntegracao } = plano.planoDeOs(r, aceitos, qs);
+  assert.equal(oss.length, serv.length - 1, "uma OS por serviço aceito, sem mobilização/integração");
+  assert.ok(!oss.some((o) => o.itemId === limpezaTq2.id), "serviço não aceito não vira OS");
+  assert.equal(diasIntegracao, r.itens.find((i) => i.tipo === "integracao").dias);
+  const tq1 = oss.find((o) => o.equipamento === "TQ-01");
+  assert.match(tq1.identificacao, /^TQ-01 — /);
+  assert.deepEqual([tq1.tanque.formato, tq1.tanque.diametro, tq1.tanque.altura, tq1.tanque.capacidade, tq1.tanque.origem_agua], ["circular", "10", "5", "393", "outra"]);
+  const tq2 = oss.find((o) => o.equipamento === "TQ-02");
+  assert.deepEqual([tq2.tanque.formato, tq2.tanque.comprimento, tq2.tanque.largura, tq2.tanque.altura, tq2.tanque.capacidade], ["retangular", "4", "3", "2,5", "30"]);
+  const tq9 = oss.find((o) => o.equipamento === "TQ-9");
+  assert.equal(tq9.tanque.material, "Aço carbono");
+  assert.ok(tq9.avisos.some((a) => /placa/.test(a)));
+  const duto = oss.find((o) => o.equipamento === "L-02");
+  assert.equal(duto.tanque.diametro, "", "duto não preenche o tanque");
+  assert.ok(duto.avisos.some((a) => /não é um tanque/.test(a)));
+  assert.equal(plano.tanqueDaLinha({ id: "p", tipo: "produto", respostas: { material: "inox" } }, { diametro: "18", altura: "12" }).tanque.material, "");
+  assert.equal(plano.tanqueDaLinha({ id: "p", tipo: "produto", respostas: { material: "aco_carbono", revestimento: "sim", revestimento__detalhe: "Epóxi" } }, {}).tanque.material,
+    "Aço carbono com revestimento epóxi");
+});
+
+test("fechar ganho: datas encadeadas pelos dias, paralelos juntos, desmarcados fora", () => {
+  const oss = [{ dias: 3, paralelo: false }, { dias: 2, paralelo: true }, { dias: 1, paralelo: false }, { dias: 4, paralelo: false }];
+  assert.deepEqual(plano.encadearDatas(oss, "2026-12-28", 2), [
+    { inicio: "2026-12-30", fim: "2027-01-01" },
+    { inicio: "2026-12-30", fim: "2026-12-31" },
+    { inicio: "2027-01-02", fim: "2027-01-02" },
+    { inicio: "2027-01-03", fim: "2027-01-06" },
+  ]);
+  assert.deepEqual(plano.encadearDatas(oss, "2026-12-28", 0, [true, true, false, true]), [
+    { inicio: "2026-12-28", fim: "2026-12-30" },
+    { inicio: "2026-12-28", fim: "2026-12-29" },
+    null,
+    { inicio: "2026-12-31", fim: "2027-01-03" },
+  ]);
+});
