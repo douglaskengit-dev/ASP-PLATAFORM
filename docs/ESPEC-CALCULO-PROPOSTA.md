@@ -374,3 +374,23 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   - **Relatório (PDF)** (`lib/propostas/relatorio.tsx`): composição do preço,
     itens, detalhe por item (equipe, custos, memória, avisos, ajustes) e a
     tabela de preços usada, marcado "relatório interno — não enviar ao cliente".
+- Exportação de várias propostas (Gerência e Administração), card "Exportar
+  cálculo" na lista de Propostas, rota `GET /api/propostas/exportar`, sem
+  migração. Escolhe-se uma opção:
+  - **Por projeto** (`?projeto=<id>`): as propostas da oportunidade ligada ao
+    projeto no Fechar ganho, todas as situações, com as revisões
+    (`?listar=projetos` dá os projetos com propostas, para o seletor).
+  - **Por ano** (`?ano=AAAA`) ou **por mês** (`?ano=AAAA&mes=MM`): pela data do
+    envio; as não enviadas ficam de fora.
+  - Até 40 propostas por arquivo (acima disso pede um filtro menor).
+  - **Planilha**: 1ª folha "Propostas", uma linha por proposta (nº, proposta,
+    revisão, cliente, situação, enviada em, custo, impostos, comissão,
+    negociação, margem R$ e %, preço, prazo, valor aceito) com fórmulas que
+    apontam para as folhas de cálculo de cada uma (P01_Resumo, P01_Itens,
+    P01_Memoria, P01_Precos…, iguais às da exportação de uma proposta) e o
+    total em SUM. Mudar um percentual na folha de uma proposta muda a linha
+    dela e o total.
+  - **Relatório (PDF)**: 1ª página com o consolidado e os totais; depois o
+    cálculo de cada proposta, na mesma ordem.
+  - Valores sem os opcionais; as revisões substituídas também entram (a
+    coluna Situação mostra).

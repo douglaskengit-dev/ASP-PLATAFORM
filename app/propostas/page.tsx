@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import TituloPagina from "@/app/components/TituloPagina";
+import ExportarCalculo from "./ExportarCalculo";
 import { formatarMoeda } from "@/lib/extenso";
 import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas/situacao";
 
@@ -110,6 +111,8 @@ export default function PropostasPage() {
           {!criando && !marcados.size && <span className="detalhe">{orgaoId ? "Marque ao menos um questionário revisado." : "Escolha o cliente."}</span>}
         </div>
       </form>
+
+      <ExportarCalculo />
 
       <div className="card">
         {carregando ? <p className="vazio">Carregando…</p> : itens.length === 0 ? <p className="vazio">Nenhuma proposta ainda. Escolha um cliente acima e marque os questionários revisados para calcular a primeira.</p> : (

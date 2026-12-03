@@ -447,6 +447,43 @@ test("planilha: fórmulas reproduzem o cálculo e simulam outro percentual", () 
   perto(ev.V("Resumo", `F${lMargem}`), r25.totais.margem, 0.011);
 });
 
+test("planilha consolidada: uma linha por proposta, totais em fórmula ligados a cada cálculo", async () => {
+  const XLSX = require("xlsx");
+  const { gerarPlanilhaConsolidada } = require(path.join(RAIZ, "lib/propostas/planilha.ts"));
+  const { gerarRelatorioConsolidado } = require(path.join(RAIZ, "lib/propostas/relatorio.tsx"));
+  const q1 = [{ id: "a", tipo: "agua", respostas: { servicos: ["inspecao_visual", "limpeza"], equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "10", altura: "5", sedimentos: "20" }] } }];
+  const q2 = [{ id: "c", tipo: "costado", respostas: { faces: ["costado", "teto"], equipamentos: [{ tag: "TQ-9", diametro: "20", altura: "15" }] } }];
+  const r1 = proposta(q1, { margemPct: 27 }), r2 = proposta(q2, { margemPct: 30 });
+  const base = { cliente: "C", local: "Itu / SP", distanciaKm: 100, geradoEm: "03/12/2026", geradoPor: "G", parametros: P, rotulos: {}, ajustes: {} };
+  const dados = { titulo: "Novembro de 2026", filtro: "Propostas enviadas em novembro de 2026", geradoEm: "03/12/2026", geradoPor: "G", propostas: [
+    { ...base, titulo: "Limpeza", situacao: "Aceita", revisao: 1, resultado: r1, enviadaEm: "05/11/2026", valorAceito: 1000 },
+    { ...base, titulo: "Costado", situacao: "Enviada", revisao: 2, resultado: r2, enviadaEm: "20/11/2026", valorAceito: null },
+  ] };
+  const wb = XLSX.read(gerarPlanilhaConsolidada(dados), { type: "buffer", cellFormula: true });
+  assert.equal(wb.SheetNames[0], "Propostas");
+  assert.deepEqual(wb.SheetNames.slice(1, 5), ["P01_Resumo", "P01_Itens", "P01_Memoria", "P01_Precos"]);
+  assert.equal(wb.SheetNames.length, 9);
+  const ws = wb.Sheets.Propostas;
+  const ev = avaliar(wb);
+  const linha = Object.keys(ws).filter((a) => a.startsWith("A") && ws[a].v === "Total").map((a) => +a.slice(1))[0];
+  perto(ev.V("Propostas", "G6"), r1.totais.custo, 0.001);
+  perto(ev.V("Propostas", "M7"), r2.totais.preco, 0.001);
+  perto(ev.V("Propostas", "L7"), r2.totais.margemPct, 0.011);
+  perto(ev.V("Propostas", `M${linha}`), r1.totais.preco + r2.totais.preco, 0.001);
+  perto(ev.V("Propostas", `K${linha}`), r1.totais.margem + r2.totais.margem, 0.02);
+  perto(ev.V("Propostas", `O${linha}`), 1000, 0.001);
+  // Valores gravados = calculados pelas fórmulas em todas as folhas.
+  for (const n of wb.SheetNames) for (const a of Object.keys(wb.Sheets[n])) { const c = wb.Sheets[n][a]; if (c.f && c.t === "n") perto(ev.V(n, a), c.v, 0.011); }
+  // Mudar os impostos da 2ª proposta muda só ela no consolidado.
+  wb.Sheets.P02_Resumo.B7.v = 25; ev.limpar();
+  const r25 = calcularProposta({ parametros: { ...P, pct_impostos: 25 }, questionarios: q2, distanciaKm: 100, margemPct: 30, ajustes: {} });
+  perto(ev.V("Propostas", "M7"), r25.totais.preco, 0.001);
+  perto(ev.V("Propostas", "M6"), r1.totais.preco, 0.001);
+  const pdf = await gerarRelatorioConsolidado(dados);
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  if (process.env.SALVAR_CONSOLIDADO) fs.writeFileSync(process.env.SALVAR_CONSOLIDADO, pdf);
+});
+
 test("relatório interno: gera o PDF e troca os símbolos que a fonte não tem", async () => {
   const { gerarRelatorioInterno, textoPdf } = require(path.join(RAIZ, "lib/propostas/relatorio.tsx"));
   assert.equal(textoPdf("Dias = ⌈ 3,6 × 1,15 ⌉ = 5 · π × 2² — ok"), "Dias = arred. p/ cima(3,6 × 1,15) = 5 · pi × 2² — ok");
