@@ -459,3 +459,13 @@ test("relatório interno: gera o PDF e troca os símbolos que a fonte não tem",
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   if (process.env.SALVAR_RELATORIO) fs.writeFileSync(process.env.SALVAR_RELATORIO, pdf);
 });
+
+test("download: nome com travessão e acento vira header válido", () => {
+  const { nomeDownload, respostaArquivo } = require(path.join(RAIZ, "lib/processos/arquivos.ts"));
+  const nome = "Cálculo ASP - Indústria Exemplo S.A. — Itu / SP “x” ✓.xlsx";
+  assert.equal(nomeDownload(nome), "Calculo ASP - Industria Exemplo S.A. - Itu SP x .xlsx");
+  const r = respostaArquivo(Buffer.from("x"), nome, "text/plain");
+  const h = r.headers.get("content-disposition");
+  assert.match(h, /filename="Calculo ASP - Industria Exemplo S\.A\. - Itu SP x \.xlsx"/);
+  assert.match(h, /filename\*=UTF-8''C%C3%A1lculo/);
+});
