@@ -3,15 +3,17 @@
  * lib/asp/dashboard.ts? Mude o texto aqui. */
 import { JANELA_AGENDA_DIAS, LIMITE_PARADA_DIAS } from "@/lib/asp/dashboard";
 import type { PainelId } from "@/lib/asp/dashboard-acesso";
+import { LIMITE_APROVACAO_DIAS, LIMITE_COBRAR_QUESTIONARIO_DIAS, LIMITE_RESPOSTA_PROPOSTA_DIAS } from "@/lib/asp/dashboard-pre-venda";
 
 export type ChaveDef =
   | "osAndamento" | "osEncerradas" | "leadTime" | "projetosConcluidos" | "reprovacao" | "aguardandoAprovacao"
   | "aguardandoAssinatura" | "encerramento" | "funil" | "duracao" | "motivos" | "filas" | "agenda" | "ocupacao"
   | "aDefinir" | "conflitos" | "rdo" | "fotos" | "medicoes" | "laudos" | "clientes" | "recorrencia"
   | "gConcluidas" | "gPrazoTotal" | "gCarteira" | "gRetrabalho" | "gPendencias" | "gOcupacao" | "gCalibracao" | "gAgua"
-  | "gDiasCampo" | "gMaisAntigas"
+  | "gDiasCampo" | "gMaisAntigas" | "gAprovacao" | "gMargens" | "gAceite"
   | "cRenovacoes" | "cInativos" | "cPrazoEntrega" | "cAndamento" | "cFunil" | "cConversao" | "cParados" | "cProjetosNovos" | "cRecompra"
-  | "cPipeline" | "cTaxaGanho" | "cMotivosPerda" | "cOrigens" | "cProjetosFollowup" | "cFollowups" | "cPropostas" | "cPrevisao";
+  | "cPipeline" | "cTaxaGanho" | "cMotivosPerda" | "cOrigens" | "cProjetosFollowup" | "cFollowups" | "cPropostas" | "cPrevisao"
+  | "cQuestionarios" | "cPropostasCalc" | "cPreCadastro";
 
 /** `painel` = o Dashboard em cujo glossário a definição aparece (sem ele, Operações). */
 export const DEFINICOES: Record<ChaveDef, { titulo: string; texto: string; painel?: PainelId }> = {
@@ -154,6 +156,21 @@ export const DEFINICOES: Record<ChaveDef, { titulo: string; texto: string; paine
     titulo: "OSs abertas há mais tempo",
     texto: "As 10 OSs não encerradas com mais dias desde a abertura, e quantas OSs abertas há em cada fase. Estado atual.",
   },
+  gAprovacao: {
+    painel: "gerencia",
+    titulo: "Propostas aguardando aprovação",
+    texto: `Propostas calculadas na situação “Em aprovação”: o Comercial pediu a aprovação da Gerência (margem abaixo do mínimo, por exemplo) e ainda ninguém aprovou ou devolveu. Idade = dias corridos desde o pedido (Brasília); “atrasada” = mais de ${LIMITE_APROVACAO_DIAS} dias. A lista mostra preço, margem e se está abaixo da margem mínima. Estado atual. Só propostas calculadas na plataforma (menu Propostas). Revisões substituídas e propostas canceladas não contam (vale a versão que substituiu). O filtro de cliente vale; o de procedimento, não.`,
+  },
+  gMargens: {
+    painel: "gerencia",
+    titulo: "Margem das propostas enviadas",
+    texto: "Média simples da margem final (%) das propostas enviadas ao cliente no período (data de envio), qualquer que seja a resposta depois. “Abaixo do mínimo” = enviadas com margem menor que a margem mínima dos parâmetros da proposta. A lista do quadro vem da menor margem para a maior. Só propostas calculadas na plataforma (menu Propostas). Revisões substituídas e propostas canceladas não contam (vale a versão que substituiu). O filtro de cliente vale; o de procedimento, não.",
+  },
+  gAceite: {
+    painel: "gerencia",
+    titulo: "Aceite das propostas",
+    texto: "Aceitas ÷ (aceitas + recusadas), pela data da resposta do cliente dentro do período. Aceita em parte conta como aceita. Valor aceito = o valor aceito informado na resposta (na aceita em parte, só os itens aceitos); sem ele, o preço total. Valor enviado = soma do preço total das enviadas no período. Só propostas calculadas na plataforma (menu Propostas). Revisões substituídas e propostas canceladas não contam (vale a versão que substituiu). O filtro de cliente vale; o de procedimento, não.",
+  },
   // ── Dashboard Comercial ───────────────────────────────────────────────────
   cRenovacoes: {
     painel: "comercial",
@@ -224,6 +241,21 @@ export const DEFINICOES: Record<ChaveDef, { titulo: string; texto: string; paine
     painel: "comercial",
     titulo: "Previsão de vendas ponderada",
     texto: "Valor ponderado = valor da oportunidade × probabilidade da temperatura: Frio 15% (proposta enviada, sem retorno), Morno 50% (em negociação) e Quente 85% (aprovação verbal ou proposta aceita). Na ficha da oportunidade dá para escolher a temperatura ou digitar um percentual próprio (de 0 a 100%; ele entra na faixa Frio abaixo de 35%, Morno de 35% a 69% e Quente de 70% em diante, e a coluna Probabilidade mostra o percentual efetivo da faixa). Sem escolha, a temperatura é automática: proposta aceita = Quente, etapa Negociação = Morno, etapa Proposta ou com proposta registrada = Frio. Antes da proposta, a oportunidade fica sem temperatura e não entra na soma. Só oportunidades em aberto; a tabela por mês usa a previsão de fechamento. Estado atual.",
+  },
+  cQuestionarios: {
+    painel: "comercial",
+    titulo: "Questionários",
+    texto: `Questionários enviados ao cliente (menu Questionários). No período: criados, respondidos (data da resposta) e revisados. Taxa de resposta = dos criados no período, quantos já foram respondidos. Tempo de resposta = dias (com fração) entre a criação e a resposta, dos respondidos no período. Agora: “aguardando o cliente” = enviados sem resposta (“atrasado” = mais de ${LIMITE_COBRAR_QUESTIONARIO_DIAS} dias, hora de cobrar); “para revisar” = respondidos ou em revisão. O filtro de cliente vale; o de procedimento, não.`,
+  },
+  cPropostasCalc: {
+    painel: "comercial",
+    titulo: "Propostas calculadas",
+    texto: `Agora: rascunhos, em aprovação (esperando a Gerência), aprovadas e ainda não enviadas, e enviadas aguardando a resposta do cliente (valor = soma do preço total; “sem resposta” = enviada há mais de ${LIMITE_RESPOSTA_PROPOSTA_DIAS} dias). No período: enviadas (data de envio) e aceitas (data da resposta; aceita em parte conta). A lista mostra as aprovadas para enviar e as enviadas aguardando resposta, das mais antigas para as mais novas. Só propostas calculadas na plataforma (menu Propostas). Revisões substituídas e propostas canceladas não contam (vale a versão que substituiu). O filtro de cliente vale; o de procedimento, não.`,
+  },
+  cPreCadastro: {
+    painel: "comercial",
+    titulo: "Clientes em pré-cadastro",
+    texto: "Clientes cadastrados só com o nome (e cidade/UF, se informados) pelo “Cadastrar possível cliente” da tela de Questionários e que ainda não tiveram o cadastro completado (CNPJ, cidade, UF e o resto). “Com proposta aceita” = têm proposta calculada aceita: o Fechar ganho fica travado até completar o cadastro (na revisão do questionário, “Completar o cadastro”, ou na ficha do cliente). Estado atual.",
   },
   cPropostas: {
     painel: "comercial",

@@ -8,12 +8,16 @@ import { useState } from "react";
 import Link from "next/link";
 import TituloPagina from "@/app/components/TituloPagina";
 import { BarrasHorizontais } from "@/app/components/DashboardCharts";
-import type { PainelComercial } from "@/lib/asp/dashboard-comercial";
+import type { PainelComercial as PainelComercialBase } from "@/lib/asp/dashboard-comercial";
 import { infoTemperatura } from "@/lib/validacao/crm";
 import { AbasDashboard, CamposPeriodo, ColunasMensais, FILTROS_PADRAO, Glossario, usePainel } from "../painel-comum";
 import { ddmm, ddmmaa, dec, dias, Esqueleto, Kpi, ListaCurta, moeda, num, pct, plural, sinal, Secao, Tabela, useVisao, Vazio } from "../componentes";
 import { GradeKpis, Personalizacao } from "../personalizar";
+import { KpisPreVendaComercial, SecoesPreVendaComercial } from "../pre-venda";
+import type { PainelPreVenda } from "@/lib/asp/dashboard-pre-venda";
 import s from "../dashboard.module.css";
+
+type PainelComercial = PainelComercialBase & { preVenda?: PainelPreVenda | null };
 
 const ROT_FAIXA: Record<PainelComercial["renovacoes"][number]["faixa"], string> = { vencido: "Vencido", "30": "Até 30 dias", "60": "31 a 60 dias", "90": "61 a 90 dias" };
 
@@ -67,7 +71,7 @@ export default function DashboardComercialPage() {
         </div>
       )}
 
-      <Glossario painel="comercial" rodape={<>Base comum: projetos e OSs fora da lixeira; agendamentos substituídos por remarcação não contam. “Agora” = estado atual; “No período” = eventos com data dentro do período. O filtro de cliente vale para todos os quadros. O de procedimento vale para todos, menos as renovações e os cadastrados sem nenhum serviço; no Follow-up, conta o procedimento escolhido no título da oportunidade.</>} />
+      <Glossario painel="comercial" rodape={<>Base comum: projetos e OSs fora da lixeira; agendamentos substituídos por remarcação não contam. “Agora” = estado atual; “No período” = eventos com data dentro do período. O filtro de cliente vale para todos os quadros. O de procedimento vale para todos, menos as renovações, os cadastrados sem nenhum serviço e os questionários e propostas; no Follow-up, conta o procedimento escolhido no título da oportunidade.</>} />
     </div>
   );
 }
@@ -101,6 +105,7 @@ function Conteudo({ p }: { p: PainelComercial }) {
           sub={<>{plural(k.projetosNovos.clientesNovos, "cliente novo", "clientes novos")} · {num(k.projetosNovos.recorrentes)} recorrentes · antes {num(k.projetosNovos.anterior)}{k.projetosNovos.variacao != null ? ` (${sinal(k.projetosNovos.variacao)})` : ""}</>} />
         <Kpi def="cRecompra" valor={pct(k.recompra.taxa)}
           sub={k.recompra.base ? <>{num(k.recompra.recompraram)} de {plural(k.recompra.base, "cliente", "clientes")}</> : "nenhum cliente com 12 meses de histórico"} />
+        {p.preVenda && <KpisPreVendaComercial v={p.preVenda} />}
       </GradeKpis>
 
       <h2 className={s.grupoTitulo}>Clientes</h2>
@@ -109,6 +114,13 @@ function Conteudo({ p }: { p: PainelComercial }) {
         <Andamento p={p} />
         <Inativos p={p} />
       </div>
+
+      {p.preVenda && (
+        <>
+          <h2 className={s.grupoTitulo}>Questionários e propostas</h2>
+          <SecoesPreVendaComercial v={p.preVenda} />
+        </>
+      )}
 
       <h2 className={s.grupoTitulo}>Follow-up</h2>
       <div className={s.grade2}>

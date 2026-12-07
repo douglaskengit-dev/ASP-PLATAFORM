@@ -8,12 +8,15 @@ import { useState } from "react";
 import Link from "next/link";
 import TituloPagina from "@/app/components/TituloPagina";
 import { BarrasHorizontais } from "@/app/components/DashboardCharts";
-import type { PainelGerencia } from "@/lib/asp/dashboard-gerencia";
+import type { PainelGerencia as PainelGerenciaBase } from "@/lib/asp/dashboard-gerencia";
 import { AbasDashboard, CamposPeriodo, ColunasMensais, FILTROS_PADRAO, Glossario, usePainel } from "../painel-comum";
 import { ddmmaa, dec, dias, Esqueleto, Kpi, LinkOS, ListaCurta, num, pct, plural, sinal, Secao, Tabela, useVisao, Vazio } from "../componentes";
 import { GradeKpis, Personalizacao } from "../personalizar";
+import { KpisPreVendaGerencia, SecoesPreVendaGerencia } from "../pre-venda";
+import type { PainelPreVenda } from "@/lib/asp/dashboard-pre-venda";
 import s from "../dashboard.module.css";
 
+type PainelGerencia = PainelGerenciaBase & { preVenda?: PainelPreVenda | null };
 
 export default function DashboardGerenciaPage() {
   const h = usePainel<PainelGerencia>("/api/dashboard/gerencia");
@@ -69,7 +72,7 @@ export default function DashboardGerenciaPage() {
         </div>
       )}
 
-      <Glossario painel="gerencia" rodape={<>Base comum: OSs e projetos fora da lixeira; agendamentos substituídos por remarcação não contam. “Agora” = estado atual; “No período” = eventos com data dentro do período. Os filtros de cliente e procedimento valem para todos os quadros, menos a calibração.</>} />
+      <Glossario painel="gerencia" rodape={<>Base comum: OSs e projetos fora da lixeira; agendamentos substituídos por remarcação não contam. “Agora” = estado atual; “No período” = eventos com data dentro do período. Os filtros de cliente e procedimento valem para todos os quadros, menos a calibração; nas propostas, só o de cliente vale.</>} />
     </div>
   );
 }
@@ -96,6 +99,7 @@ function Conteudo({ p }: { p: PainelGerencia }) {
           sub={<>equipe ({plural(k.ocupacao.pessoas, "pessoa", "pessoas")}) · equipamentos {pct(k.ocupacao.equipamentos)} ({num(k.ocupacao.nEquipamentos)})</>} />
         <Kpi def="gCalibracao" valor={cal.erro ? "—" : num(cal.vencidas)} alerta={cal.vencidas > 0}
           sub={cal.erro ? "calibração indisponível" : <>{cal.vencidas === 1 ? "vencida" : "vencidas"} · {num(cal.venceBreve)} vencem em 30 dias · de {plural(cal.total, "unidade", "unidades")}</>} />
+        {p.preVenda && <KpisPreVendaGerencia v={p.preVenda} />}
       </GradeKpis>
 
       <h2 className={s.grupoTitulo}>Resultado</h2>
@@ -116,6 +120,13 @@ function Conteudo({ p }: { p: PainelGerencia }) {
         <Ocupacao p={p} />
       </div>
       <div className={s.cheio}><Calibracao p={p} /></div>
+
+      {p.preVenda && (
+        <>
+          <h2 className={s.grupoTitulo}>Propostas</h2>
+          <SecoesPreVendaGerencia v={p.preVenda} />
+        </>
+      )}
     </Personalizacao>
   );
 }
