@@ -7,6 +7,8 @@
  * arrastar o card move a oportunidade (pede a data; ganha pede a data e
  * perdida pede o motivo). O card abre a ficha (próxima ação, atividades,
  * dados e histórico). Admin, Gerência e Comercial.
+ * Duas abas: Propostas (este quadro) e Projetos (?aba=projetos — projetos
+ * ganhos até antes da execução, app/followup/projetos.tsx).
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -20,6 +22,7 @@ import { infoTemperatura, MOTIVOS_PERDA, ORIGENS, PERFIS_CRM, rotuloPct, situaca
 import { hojeBrasil, somarDias } from "@/lib/validacao";
 import type { EtapaFluxo } from "@/lib/processos/etapas";
 import s from "@/app/components/crm/crm.module.css";
+import QuadroProjetos from "./projetos";
 
 type Coluna = { chave: string; titulo: string; etapa?: number; resultado?: "ganha" | "perdida" };
 type Movimento = { op: Oportunidade; destino: Coluna };
@@ -28,6 +31,7 @@ function FollowupConteudo() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const alvo = searchParams.get("processo");
+  const aba = searchParams.get("aba") === "projetos" ? "projetos" : "propostas";
   // Ficha do cliente: ?nova=1&cliente=<id> abre "Nova oportunidade" com o cliente.
   const novaCliente = searchParams.get("nova") === "1" ? searchParams.get("cliente") || "" : null;
   const [ops, setOps] = useState<Oportunidade[]>([]);
@@ -88,6 +92,9 @@ function FollowupConteudo() {
   function fecharFicha() {
     setAberta(null);
     if (alvo) router.replace("/followup");
+  }
+  function trocarAba(nova: "propostas" | "projetos") {
+    router.replace(nova === "projetos" ? "/followup?aba=projetos" : "/followup");
   }
 
   const colunas: Coluna[] = useMemo(() => [
@@ -152,10 +159,21 @@ function FollowupConteudo() {
       <div className={s.topo}>
         <div>
           <h1 style={{ fontSize: 22, margin: "0 0 4px" }}>Follow-up</h1>
-          <p className="detalhe" style={{ margin: 0 }}>Oportunidades de venda, da prospecção ao ganho. Arraste o card para mudar a etapa; toque nele para ver a ficha.</p>
+          <p className="detalhe" style={{ margin: 0 }}>
+            {aba === "projetos"
+              ? "Projetos ganhos, da abertura até antes da execução. O card fica na fase da OS mais atrasada; as fases mudam na própria OS."
+              : "Oportunidades de venda, da prospecção ao ganho. Arraste o card para mudar a etapa; toque nele para ver a ficha."}
+          </p>
         </div>
-        <button type="button" className="btn-azul" onClick={() => setNova(true)}>＋ Nova oportunidade</button>
+        {aba === "propostas" && <button type="button" className="btn-azul" onClick={() => setNova(true)}>＋ Nova oportunidade</button>}
       </div>
+
+      <div className="abas-tela" role="tablist" aria-label="Follow-up" style={{ marginBottom: 12 }}>
+        <button type="button" role="tab" className="aba-tela" aria-selected={aba === "propostas"} onClick={() => trocarAba("propostas")}>Propostas</button>
+        <button type="button" role="tab" className="aba-tela" aria-selected={aba === "projetos"} onClick={() => trocarAba("projetos")}>Projetos (até a execução)</button>
+      </div>
+
+      {aba === "projetos" ? <QuadroProjetos /> : (<>
 
       {!migrado && (
         <p className={s.aviso} role="status">
@@ -315,6 +333,7 @@ function FollowupConteudo() {
           onCriada={async (id) => { setNova(false); if (novaCliente !== null) router.replace("/followup"); await carregar(); setAberta(id); }}
           onNovoOrgao={carregar} />
       )}
+      </>)}
       {movimento && (
         <ConfirmarMovimento m={movimento} etapas={etapas} hoje={hoje} onFechar={() => setMovimento(null)}
           onFeito={async () => {
