@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
-import { faltaMigracaoCrm, MSG_MIGRACAO_CRM } from "@/lib/processos/crm-api";
+import { faltaMigracaoCrm, MSG_MIGRACAO_CRM, situacaoPropostaAtual } from "@/lib/processos/crm-api";
+import { conferirMudanca, erroDasRegras, situacaoDoBanco } from "@/lib/processos/regras-status";
 import { hojeBrasil, podeUsarCrm, validarResultado } from "@/lib/validacao";
 
 export const runtime = "nodejs";
 
 /** Fecha a oportunidade como ganha ou perdida (com o motivo), ou a reabre.
- * Fechar limpa a próxima ação. Body: { resultado, data, motivo?, detalhe? }. */
+ * Fechar limpa a próxima ação. Body: { resultado, data, motivo?, detalhe?, justificativa? }.
+ * Regras de status: lib/processos/regras-status.ts (ganho exige proposta não
+ * recusada e valor; com projeto aberto não reabre nem perde). */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const profile = await getProfileAtual();
   if (!profile) {
@@ -26,6 +29,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (atual.resultado === undefined) return NextResponse.json({ erro: MSG_MIGRACAO_CRM }, { status: 409 });
   if (atual.resultado === v.resultado && v.resultado === "aberta") return NextResponse.json({ ok: true });
 
+  const regras = conferirMudanca(situacaoDoBanco(atual, await situacaoPropostaAtual(supabase, params.id)), { resultado: v.resultado });
+  const erroRegra = erroDasRegras(regras, profile.perfil, corpo.justificativa as string | undefined);
+  if (erroRegra) return NextResponse.json({ erro: erroRegra, regras }, { status: 422 });
+  const just = regras.length ? String(corpo.justificativa).trim().slice(0, 500) : null;
+
   const agora = new Date().toISOString();
   const historico = Array.isArray(atual.historico_etapas) ? atual.historico_etapas : [];
   const mudanca: Record<string, unknown> = {
@@ -36,6 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     historico_etapas: [...historico, {
       evento: "resultado", resultado: v.resultado, anterior: atual.resultado || "aberta",
       data: v.data || hoje, motivo: v.motivo, alterado_em: agora, alterado_por: profile.id,
+      ...(just ? { justificativa: just } : {}),
     }],
     updated_at: agora,
   };

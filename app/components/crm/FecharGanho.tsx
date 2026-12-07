@@ -27,6 +27,8 @@ import { encadearDatas, type OsPlanejada } from "@/lib/propostas/plano-os";
 import { formatarMoeda } from "@/lib/extenso";
 import { faltasDoCadastro } from "@/lib/validacao";
 import type { Oportunidade, Procedimento } from "./tipos";
+import RegrasStatus, { podeSeguir, situacaoDaOp } from "./RegrasStatus";
+import { conferirMudanca } from "@/lib/processos/regras-status";
 import s from "./crm.module.css";
 
 interface UsuarioEquipe { id: string; nome: string; perfil?: string; funcao?: string | null }
@@ -86,8 +88,8 @@ const linhasDoPlano = (p: Plano, procedimento: string): LinhaOs[] => p.oss.map((
   inicio: "", fim: "", datasManuais: false,
 }));
 
-export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFechar, onConcluido }: {
-  op: Oportunidade; procedimentos: Procedimento[]; hoje: string; dataInicial?: string;
+export default function FecharGanho({ op, procedimentos, hoje, dataInicial, perfil = "", onFechar, onConcluido }: {
+  op: Oportunidade; procedimentos: Procedimento[]; hoje: string; dataInicial?: string; perfil?: string;
   onFechar: () => void; onConcluido: (projetoId: string | null) => void;
 }) {
   const jaGanha = op.resultado === "ganha";
@@ -203,8 +205,13 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
     setLinhas(plan && plano ? linhasDoPlano(plano, procOp) : [linhaManual(procOp)]);
   }
 
+  // Regras de status do ganho (conferidas antes de criar o projeto).
+  const [justificativa, setJustificativa] = useState("");
+  const regrasGanho = jaGanha ? [] : conferirMudanca(situacaoDaOp(op), { resultado: "ganha" });
+
   // Conferência local (as rotas conferem de novo).
   const faltas: string[] = [];
+  if (!podeSeguir(regrasGanho, perfil, justificativa)) faltas.push("Resolva as regras do ganho indicadas acima (ou justifique).");
   if (!op.orgao?.id) faltas.push("Escolha o cliente da oportunidade (em Dados) antes de abrir o projeto.");
   if (preCadastro && !feitos.projetoId) faltas.push(`O cliente está em pré-cadastro: complete ${preCadastro.join(", ") || "o cadastro"} em Clientes antes de abrir o projeto.`);
   if (!dataGanho || dataGanho > hoje) faltas.push("Data do ganho: informe uma data até hoje.");
@@ -290,7 +297,7 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
         }
       }
       if (!jaGanha && !f.ganho) {
-        const j = await passo("ganho", undefined, () => postar(`/api/processos/${op.id}/resultado`, { resultado: "ganha", data: dataGanho }));
+        const j = await passo("ganho", undefined, () => postar(`/api/processos/${op.id}/resultado`, { resultado: "ganha", data: dataGanho, justificativa }));
         if (!j) return;
         f.ganho = true; salvar();
       }
@@ -490,6 +497,7 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
           )}
         </section>
 
+        <RegrasStatus regras={regrasGanho} perfil={perfil} justificativa={justificativa} onJustificativa={setJustificativa} />
         {tentou && faltas.length > 0 && (
           <ul className="val-msg val-erro" role="alert" style={{ margin: 0, paddingLeft: 18 }}>
             {faltas.map((f) => <li key={f}>{f}</li>)}
