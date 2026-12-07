@@ -126,7 +126,7 @@ O sistema bloqueia CNPJ inválido ou já cadastrado e avisa quando a razão soci
 
 **Quem faz:** Comercial (conduz as vendas). Gerência e Administração acompanham e também podem editar.
 
-O Follow-up é o quadro de vendas: cada card é uma oportunidade com um cliente. Ela anda pelas etapas comerciais até ser ganha (e virar projeto) ou perdida (com o motivo). É aqui que começam os capítulos 1 a 3 da história do projeto.
+O Follow-up é o quadro de vendas: cada card é uma oportunidade com um cliente. Ela anda pelas etapas comerciais até ser ganha (e virar projeto) ou perdida (com o motivo). É aqui que começam os capítulos 1 a 3 da história do projeto. O Follow-up tem duas abas: **Propostas** (este quadro de vendas) e **Projetos (até a execução)**: os projetos ganhos, da abertura até antes da execução, um card por projeto. O card fica na coluna da OS mais atrasada (Abertura sem OS, Agendamento de Visita/Inspeção, Coleta, Relatório, Aprovação do Relatório e Agendamento de Execução) e mostra quantas OSs há em cada fase, há quantos dias está na fase (mais de 7 dias fica em vermelho) e, no Agendamento de Execução, se a execução já tem data. As fases mudam na própria OS: o card leva ao projeto e a cada OS. Quando todas as OSs chegam à Execução, o projeto sai do quadro.
 
 ### O quadro e as etapas
 

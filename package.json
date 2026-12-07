@@ -12,7 +12,8 @@
     "teste:dashboard": "node scripts/testar-dashboard-comercial.js",
     "teste:pre-cadastro": "node scripts/testar-pre-cadastro.js",
     "teste:pre-venda": "node scripts/testar-dashboard-pre-venda.js",
-    "teste:proposta": "node scripts/testar-calculo-proposta.js"
+    "teste:proposta": "node scripts/testar-calculo-proposta.js",
+    "teste:followup-projetos": "node scripts/testar-followup-projetos.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
