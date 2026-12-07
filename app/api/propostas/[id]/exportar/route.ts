@@ -32,7 +32,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   const dados = dadosDaProposta(p, { cliente: orgao?.razao_social || null, rotulos, geradoEm: agoraBrasil(), geradoPor: profile.nome_completo || null });
   const nome = `Cálculo ASP - ${p.titulo}${dados.revisao > 1 ? ` Rev. ${dados.revisao}` : ""}`.replace(/[\\/:*?"<>|]+/g, " ").slice(0, 120).trim();
   try {
-    if (formato === "planilha") return respostaArquivo(gerarPlanilhaProposta(dados), `${nome}.xlsx`, XLSX_MIME);
+    if (formato === "planilha") return respostaArquivo(await gerarPlanilhaProposta(dados), `${nome}.xlsx`, XLSX_MIME);
     return respostaArquivo(await gerarRelatorioInterno({ ...dados, logo: await lerLogo() }), `${nome}.pdf`, "application/pdf");
   } catch (e: any) {
     return NextResponse.json({ erro: `Falha ao gerar o arquivo: ${e?.message || e}` }, { status: 500 });

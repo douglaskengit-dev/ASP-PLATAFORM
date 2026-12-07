@@ -394,3 +394,12 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     cálculo de cada proposta, na mesma ordem.
   - Valores sem os opcionais; as revisões substituídas também entram (a
     coluna Situação mostra).
+- Aparência da planilha (individual e consolidada), gravada com `exceljs`:
+  títulos no azul da ASP, cabeçalhos das tabelas em azul com letra branca,
+  bordas finas sem linhas de grade, faixa em cada item, totais em negrito com
+  fundo cinza, valores em "R$" e percentuais com "%". As células que se pode
+  mudar para simular (percentuais, quantidades, unitários e margem de cada
+  item) ficam em amarelo. Margem abaixo da mínima em vermelho (formatação
+  condicional, acompanha a simulação). Na folha Propostas: cabeçalho e as duas
+  primeiras colunas congelados, filtro e impressão em paisagem. Os totais do
+  Resumo ficam na coluna B.
