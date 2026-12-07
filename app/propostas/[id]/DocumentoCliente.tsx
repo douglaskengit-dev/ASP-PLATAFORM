@@ -1,0 +1,177 @@
+"use client";
+/** Proposta para o cliente (Word e PDF no modelo da ASP): dados do documento
+ *  (Att., contato, pagamento, stand-by, assinatura) e os textos da biblioteca
+ *  que entram. GET/PUT /api/propostas/[id]/documento/dados. */
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+interface BlocoTela { id: string; secao: string; secaoRotulo: string; rotulo: string; auto: boolean; ligado: boolean }
+interface Assinante { nome: string; cargo: string; telefone: string; celular: string }
+interface Info {
+  migracao: string | null;
+  editavel: boolean;
+  numero: string | null;
+  dados: Record<string, any>;
+  diretor: Assinante;
+  assinante: Assinante;
+  sugestao: Record<string, any>;
+  bibliotecaPadrao: boolean;
+  blocos: BlocoTela[];
+}
+
+const CAMPOS_TEXTO: { k: string; rotulo: string; sug?: string; largo?: boolean }[] = [
+  { k: "titulo", rotulo: "Título (capa)", sug: "titulo", largo: true },
+  { k: "ref", rotulo: "Referência (carta)", sug: "ref", largo: true },
+  { k: "att", rotulo: "Att. (nome do contato)", sug: "att" },
+  { k: "attCargo", rotulo: "Cargo do contato", sug: "attCargo" },
+  { k: "tel", rotulo: "Telefone do contato", sug: "tel" },
+  { k: "email", rotulo: "E-mail do contato", sug: "email" },
+  { k: "inicio", rotulo: "Início dos serviços", sug: "inicio" },
+  { k: "prazo", rotulo: "Prazo de execução", sug: "prazo" },
+  { k: "impostos", rotulo: "Impostos", sug: "impostos" },
+];
+
+export default function DocumentoCliente({ id, sujo, temDocumento }: { id: string; sujo: boolean; temDocumento: boolean }) {
+  const [info, setInfo] = useState<Info | null>(null);
+  const [d, setD] = useState<Record<string, any>>({});
+  const [mudou, setMudou] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const r = await fetch(`/api/propostas/${id}/documento/dados`, { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setErro(j.erro || "Falha ao carregar os dados do documento."); return; }
+    setInfo(j);
+    setD({ ...j.dados, assinante: { ...j.assinante, ...(j.dados?.assinante || {}) } });
+    setMudou(false);
+  }, [id]);
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const porSecao = useMemo(() => {
+    const m = new Map<string, BlocoTela[]>();
+    for (const b of info?.blocos || []) { if (!m.has(b.secaoRotulo)) m.set(b.secaoRotulo, []); m.get(b.secaoRotulo)!.push(b); }
+    return Array.from(m.entries());
+  }, [info]);
+
+  if (!info) return <div className="card">{erro ? <p className="erro">{erro}</p> : <p className="detalhe">Carregando o documento…</p>}</div>;
+  const ed = info.editavel;
+  const s = info.sugestao;
+  const mudar = (k: string, v: any) => { setD((x) => ({ ...x, [k]: v })); setMudou(true); setOk(null); };
+  const mudarAss = (k: keyof Assinante, v: string) => { setD((x) => ({ ...x, assinante: { ...(x.assinante || {}), [k]: v } })); setMudou(true); setOk(null); };
+  const ligado = (b: BlocoTela) => d.blocos?.[b.id] ?? b.auto;
+  const alternar = (b: BlocoTela, v: boolean) => {
+    const bl = { ...(d.blocos || {}) };
+    if (v === b.auto) delete bl[b.id]; else bl[b.id] = v;
+    mudar("blocos", bl);
+  };
+
+  async function salvar() {
+    setOcupado(true); setErro(null); setOk(null);
+    try {
+      const r = await fetch(`/api/propostas/${id}/documento/dados`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dados: d }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setErro(j.erro || "Falha ao salvar."); return; }
+      setOk("Dados do documento salvos."); await carregar();
+    } finally { setOcupado(false); }
+  }
+  function usarQuestionario() {
+    const n = { ...d };
+    for (const k of ["att", "attCargo", "tel", "email"]) if (!n[k] && s[k]) n[k] = s[k];
+    setD(n); setMudou(true);
+  }
+
+  const aviso = sujo || mudou ? " Salve antes de baixar para ver as mudanças." : "";
+  const rotuloBaixar = temDocumento ? "enviado" : "";
+  return (
+    <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>Proposta para o cliente</strong>
+        <span className="detalhe">{info.numero ? `Nº ${info.numero}` : "O número (NN/MG/AA) é dado na aprovação."}</span>
+        <span style={{ flex: 1 }} />
+        <a className="btn-doc" href={`/api/propostas/${id}/documento?formato=docx`}>Baixar Word {rotuloBaixar}</a>
+        <a className="btn-doc" href={`/api/propostas/${id}/documento?formato=pdf`}>Baixar PDF {rotuloBaixar}</a>
+      </div>
+      <p className="detalhe" style={{ margin: 0 }}>
+        Modelo das propostas da ASP: capa, carta, introdução, equipamentos, escopo, premissas, check list, preços por item, fornecimentos,
+        stand-by e termos. Os textos vêm da biblioteca, escolhidos pelos serviços calculados; não mostra custo nem margem.{aviso}
+      </p>
+      {info.migracao && <p className="erro" style={{ margin: 0 }}>{info.migracao}</p>}
+      {erro && <p className="erro" style={{ margin: 0 }}>{erro}</p>}
+      {ok && <p className="detalhe" role="status" style={{ margin: 0, color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
+
+      {!info.migracao && (
+        <details>
+          <summary style={{ cursor: "pointer" }}>Dados do documento {ed ? "(editar)" : "(somente leitura: proposta enviada)"}</summary>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginTop: 12 }}>
+            {CAMPOS_TEXTO.map((c) => (
+              <label key={c.k} style={{ display: "flex", flexDirection: "column", gap: 4, gridColumn: c.largo ? "1 / -1" : undefined }}>
+                <span className="detalhe">{c.rotulo}</span>
+                <input value={d[c.k] || ""} disabled={!ed} maxLength={c.largo ? 400 : 200} placeholder={c.sug ? s[c.sug] || "" : ""} onChange={(e) => mudar(c.k, e.target.value)} />
+              </label>
+            ))}
+            {ed && (s.att || s.email || s.tel) && (
+              <p className="detalhe" style={{ gridColumn: "1 / -1", margin: 0 }}>
+                Em branco, o campo usa o texto de exemplo (cinza). <button type="button" className="btn-sec" onClick={usarQuestionario}>Copiar o contato do questionário</button>
+              </p>
+            )}
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">Condições de pagamento (uma por linha)</span>
+              <textarea value={d.pagamento || ""} disabled={!ed} rows={3} maxLength={3000} placeholder={s.pagamento} onChange={(e) => mudar("pagamento", e.target.value)} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">Observações dos preços (uma por linha)</span>
+              <textarea value={d.observacoes || ""} disabled={!ed} rows={3} maxLength={3000} placeholder="Ex.: Estamos considerando trabalhar aos sábados;" onChange={(e) => mudar("observacoes", e.target.value)} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">Stand-by em operação (R$/dia)</span>
+              <input value={d.standbyEmOperacao ?? ""} disabled={!ed} inputMode="decimal" placeholder={`Sugestão: ${Number(s.standbyEmOperacao || 0).toLocaleString("pt-BR")}`}
+                onChange={(e) => mudar("standbyEmOperacao", e.target.value === "" ? null : e.target.value.replace(/\./g, "").replace(",", "."))} />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span className="detalhe">Stand-by fora de operação (R$/dia)</span>
+              <input value={d.standbyForaOperacao ?? ""} disabled={!ed} inputMode="decimal" placeholder={`Sugestão: ${Number(s.standbyForaOperacao || 0).toLocaleString("pt-BR")}`}
+                onChange={(e) => mudar("standbyForaOperacao", e.target.value === "" ? null : e.target.value.replace(/\./g, "").replace(",", "."))} />
+            </label>
+          </div>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>
+          <p className="detalhe" style={{ margin: "0 0 6px" }}>
+            Assinam o diretor ({info.diretor.nome}) e quem gera a proposta. Os telefones ficam guardados para as próximas propostas.
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            {(["nome", "cargo", "telefone", "celular"] as const).map((k) => (
+              <label key={k} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="detalhe">{{ nome: "Nome", cargo: "Cargo", telefone: "Telefone", celular: "Celular" }[k]}</span>
+                <input value={d.assinante?.[k] || ""} disabled={!ed} maxLength={120} onChange={(e) => mudarAss(k, e.target.value)} />
+              </label>
+            ))}
+          </div>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Textos que entram</h3>
+          <p className="detalhe" style={{ margin: "0 0 6px" }}>
+            Marcados pelos serviços da proposta (“automático”). Desmarque o que não se aplica ou marque um texto opcional.
+            {info.bibliotecaPadrao ? " Usando os textos padrão do sistema." : ""}
+          </p>
+          {porSecao.map(([secao, bls]) => (
+            <fieldset key={secao} style={{ border: "1px solid var(--borda)", borderRadius: 6, padding: "6px 10px", marginBottom: 8 }}>
+              <legend className="detalhe">{secao}</legend>
+              {bls.map((b) => (
+                <label key={b.id} style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13, margin: "2px 0" }}>
+                  <input type="checkbox" checked={ligado(b)} disabled={!ed} onChange={(e) => alternar(b, e.target.checked)} />
+                  <span>{b.rotulo}{b.auto ? <span className="detalhe"> · automático</span> : null}</span>
+                </label>
+              ))}
+            </fieldset>
+          ))}
+
+          {ed && (
+            <p style={{ textAlign: "right", margin: "10px 0 0" }}>
+              <button type="button" className="btn" disabled={ocupado || !mudou} onClick={salvar}>{ocupado ? "Salvando…" : "Salvar dados do documento"}</button>
+            </p>
+          )}
+        </details>
+      )}
+    </div>
+  );
+}

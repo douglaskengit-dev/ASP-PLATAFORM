@@ -1,0 +1,161 @@
+// Testes da proposta de envio (lib/propostas/envio): escolha dos textos pelos
+// serviços, número NN/MG/AA, preços, stand-by e o Word gerado (XML válido,
+// capa preenchida). Sem banco.
+//
+// Uso: npm run teste:proposta-envio   (ou node scripts/testar-proposta-envio.js)
+// Com SAIDA=pasta, grava os .docx e .pdf de exemplo nessa pasta para conferir.
+
+const path = require("path");
+const fs = require("fs");
+const Module = require("module");
+const ts = require("typescript");
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+
+const RAIZ = path.resolve(__dirname, "..");
+process.chdir(RAIZ);
+const resolverOriginal = Module._resolveFilename;
+Module._resolveFilename = function (pedido, ...resto) {
+  if (pedido.startsWith("@/")) pedido = path.join(RAIZ, pedido.slice(2));
+  return resolverOriginal.call(this, pedido, ...resto);
+};
+for (const ext of [".ts", ".tsx"]) {
+  require.extensions[ext] = (mod, arquivo) => {
+    const { outputText } = ts.transpileModule(fs.readFileSync(arquivo, "utf8"), {
+      fileName: arquivo,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    });
+    mod._compile(outputText, arquivo);
+  };
+}
+
+const JSZip = require("jszip");
+const { calcularProposta } = require(path.join(RAIZ, "lib/propostas/calculo.ts"));
+const { montarDocumento, modulosDaProposta, numeroDaProposta, sugestaoStandby } = require(path.join(RAIZ, "lib/propostas/envio/montar.ts"));
+const { BLOCOS_PADRAO } = require(path.join(RAIZ, "lib/propostas/envio/blocos-padrao.ts"));
+const { gerarDocxProposta } = require(path.join(RAIZ, "lib/propostas/envio/docx.ts"));
+const { gerarPdfEnvio } = require(path.join(RAIZ, "lib/propostas/envio/pdf.tsx"));
+
+const P = {};
+for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql"]) {
+  const sql = fs.readFileSync(path.join(RAIZ, "supabase/migrations", f), "utf8");
+  for (const m of sql.matchAll(/\('([a-z_]+)',\s*'[a-z_]+',\s*'[^']*',\s*([\d.]+),/g)) P[m[1]] = Number(m[2]);
+}
+
+const DIRETOR = { nome: "Eng. Paulo Augusto Martinez", cargo: "Diretor", telefone: "11 4025-2139", celular: "11 9 8193-5612" };
+const VENDAS = { nome: "Analista de Vendas Teste", cargo: "Analista de Vendas", telefone: "11 4025-2139", celular: "11 9 0000-0000" };
+
+function exemplo(questionarios, extra = {}) {
+  const resultado = calcularProposta({ parametros: P, questionarios, distanciaKm: 100, margemPct: 25 });
+  return montarDocumento({
+    titulo: "Tanque de água potável", cliente: "Cliente Exemplo Ltda.", local: "Hortolândia / SP", data: "2026-12-07",
+    numero: 85, numeroAno: 2026, numeroRevisao: 1, sigla: "MG", validadeDias: 30, condicoes: null, rascunho: false,
+    questionarios, resultado, blocos: BLOCOS_PADRAO, dados: {}, diretor: DIRETOR, assinante: VENDAS, ...extra,
+  });
+}
+
+const AGUA = { id: "qa", tipo: "agua", respostas: {
+  servicos: ["inspecao_visual", "batimetria", "limpeza"], consumo_humano: "sim",
+  equipamentos: [{ tag: "TQ-01", formato: "circular", diametro: "12", altura: "8", sedimentos: "20", boca_visita: "60" }],
+} };
+const TORRE = { id: "qt", tipo: "torre", respostas: {
+  servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_hora_inicio: "8", seg_hora_fim: "17",
+  equipamentos: [{ tag: "TR-1", celulas: "4", comprimento: "25", largura: "18", sedimentos: "50" }],
+} };
+const COSTADO = { id: "qc", tipo: "costado", respostas: { faces: ["costado", "teto"], equipamentos: [{ tag: "TQ-111", diametro: "16", altura: "14,8" }] } };
+const PIG = { id: "qp", tipo: "pig", respostas: { proposito_limpeza: ["limpeza"], proposito_inspecao: ["perda_metal"], equipamentos: [{ tag: "Duto 8”", diametro: "203", comprimento: "4500" }] } };
+const DUTO = { id: "qd", tipo: "dutos", respostas: { proposito: ["trinca"], equipamentos: [{ tag: "Adutora", diametro: "1000", comprimento: "370", material: "ferro" }] } };
+
+const textoDe = (doc) => JSON.stringify(doc);
+
+test("número da proposta: NN/MG/AA e revisão", () => {
+  assert.equal(numeroDaProposta(85, 2026, "MG", 1), "85/MG/26");
+  assert.equal(numeroDaProposta(7, 2027, "MG", 1), "07/MG/27");
+  assert.equal(numeroDaProposta(28, 2026, "MG", 2), "28/MG/26 Rev1");
+  assert.equal(numeroDaProposta(null, null, "MG", 1), "");
+});
+
+test("água potável: inspeção, batimetria, limpeza e sanitização", () => {
+  const r = calcularProposta({ parametros: P, questionarios: [AGUA], distanciaKm: 100, margemPct: 25 });
+  const m = modulosDaProposta([AGUA], r.itens);
+  for (const k of ["vro", "vro_inspecao", "insp_tanque", "batimetria", "vro_limpeza", "limpeza_tanque", "sanitizacao"]) assert.ok(m.has(k), k);
+  assert.ok(!m.has("costado") && !m.has("pig"));
+  const doc = exemplo([AGUA]);
+  assert.match(doc.capa.titulo, /Inspeção Visual, Batimetria e Limpeza em Tanque de Água Potável com Veículo Remotamente Operado/);
+  assert.equal(doc.capa.numero, "85/MG/26");
+  const titulos = doc.secoes.map((s) => s.titulo);
+  assert.deepEqual(titulos, ["INTRODUÇÃO DA TÉCNICA", "DADOS DOS EQUIPAMENTOS", "ESCOPO DA PROPOSTA", "PREMISSAS", "CHECK LIST DAS ATIVIDADES",
+    "DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", "PREÇOS", "FORNECIMENTOS", "STAND BY / DIÁRIA EXTRA", "TERMOS E CONDIÇÕES", "EQUIPAMENTOS"]);
+  const t = textoDe(doc);
+  assert.match(t, /ANSI\/AWWA C652-19/);
+  assert.match(t, /C-Scan/);
+  assert.doesNotMatch(t, /ATEX/, "texto do costado não entra");
+  // Check list: Segurança por último, sem grupo repetido.
+  const check = doc.secoes.find((s) => s.titulo.startsWith("CHECK")).elementos[0];
+  const grupos = check.grupos.map((g) => g.titulo);
+  assert.equal(grupos[grupos.length - 1], "Segurança do trabalho");
+  assert.equal(new Set(grupos).size, grupos.length);
+  // Premissas numa lista só, sem repetição.
+  const prem = doc.secoes.find((s) => s.titulo === "PREMISSAS").elementos.filter((e) => e.t === "lista");
+  assert.equal(prem.length, 1);
+  // Assinaturas: diretor + quem gera.
+  assert.deepEqual(doc.assinantes.map((a) => a.nome), [DIRETOR.nome, VENDAS.nome]);
+});
+
+test("preços: total do cálculo e stand-by sugerido", () => {
+  const r = calcularProposta({ parametros: P, questionarios: [AGUA], distanciaKm: 100, margemPct: 25 });
+  const doc = exemplo([AGUA]);
+  const precos = doc.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((e) => e.t === "precos");
+  assert.equal(precos.total, `R$ ${r.totais.preco.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const sb = sugestaoStandby(r);
+  assert.ok(sb.em > 0 && sb.fora > 0 && sb.fora < sb.em);
+  const doc2 = exemplo([AGUA], { dados: { standbyEmOperacao: 5000, standbyForaOperacao: 3000, pagamento: "50% na assinatura;\n50% na entrega." } });
+  const t = textoDe(doc2);
+  assert.match(t, /R\$ 5\.000,00/);
+  assert.match(t, /50% na assinatura/);
+});
+
+test("biblioteca: bloco ligado/desligado à mão", () => {
+  const off = exemplo([AGUA], { dados: { blocos: { "padrao:escopo-sanitizacao": false, "padrao:equip-vro-limpeza-compacto": true } } });
+  const t = textoDe(off);
+  assert.doesNotMatch(t, /ANSI\/AWWA/);
+  assert.match(t, /VRO para limpeza \(compacto\)/);
+});
+
+test("outros serviços: torre, costado, pig e crawler", () => {
+  const torre = textoDe(exemplo([TORRE]));
+  assert.match(torre, /Cagebags filtrantes/);
+  assert.match(torre, /Torre de Resfriamento/);
+  const cost = textoDe(exemplo([COSTADO]));
+  assert.match(cost, /ATEX/);
+  assert.doesNotMatch(cost, /sala de controle/);
+  const pig = textoDe(exemplo([PIG]));
+  assert.match(pig, /MFL/);
+  const duto = textoDe(exemplo([DUTO]));
+  assert.match(duto, /crawler RI 6/);
+});
+
+test("Word: XML válido, capa preenchida e imagens registradas", async () => {
+  const doc = exemplo([AGUA, COSTADO], { dados: { att: "Fulano", tel: "" } });
+  const buf = await gerarDocxProposta(doc);
+  const zip = await JSZip.loadAsync(buf);
+  const xml = await zip.file("word/document.xml").async("string");
+  assert.ok(!xml.includes("{{"), "sobrou marcador");
+  assert.ok(xml.includes("85/MG/26"));
+  assert.ok(!xml.includes(">Tel.:<"), "linha de telefone vazia sai");
+  assert.ok(xml.includes("<w:sectPr"), "seção final (cabeçalho/rodapé) mantida");
+  const rels = await zip.file("word/_rels/document.xml.rels").async("string");
+  const ids = [...xml.matchAll(/r:embed="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(ids.length > 5);
+  for (const id of ids) assert.ok(rels.includes(`Id="${id}"`), id);
+  const num = await zip.file("word/numbering.xml").async("string");
+  assert.ok(num.indexOf('w:abstractNumId="9001"') < num.indexOf('<w:num w:numId="9001"'));
+  if (process.env.SAIDA) fs.writeFileSync(path.join(process.env.SAIDA, "exemplo.docx"), buf);
+});
+
+test("PDF: gera o documento", async () => {
+  const doc = exemplo([AGUA, TORRE]);
+  const pdf = await gerarPdfEnvio(doc);
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  if (process.env.SAIDA) fs.writeFileSync(path.join(process.env.SAIDA, "exemplo.pdf"), pdf);
+});

@@ -7,6 +7,9 @@ import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { dataIsoValida, hojeBrasil, podeUsarCrm } from "@/lib/validacao";
 import { lerLogo, nomeDoPdf, recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import { gerarPdfProposta } from "@/lib/propostas/documento";
+import { documentoDaProposta } from "@/lib/propostas/envio/servidor";
+import { gerarDocxProposta } from "@/lib/propostas/envio/docx";
+import { gerarPdfEnvio } from "@/lib/propostas/envio/pdf";
 import { ehAcaoProposta, PEDE_MOTIVO, resultadoDaResposta, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
 import type { Parametros } from "@/lib/propostas/calculo";
 import { formatarMoeda } from "@/lib/extenso";
@@ -105,7 +108,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   let extra: Record<string, unknown> = {};
   if (acao === "enviar") {
-    const res = await registrarEnvio({ p, r, profileId: profile.id, dataEnvio, processoId, criarProcesso, supabase });
+    const res = await registrarEnvio({ p, r, profileId: profile.id, profile, dataEnvio, processoId, criarProcesso, supabase });
     if ("erro" in res) {
       // Volta para aprovada: nada foi enviado.
       await admin.from("gp_propostas").update({ situacao: "aprovada" }).eq("id", p.id).eq("situacao", "enviada");
@@ -149,18 +152,29 @@ async function sincronizarFollowup(supabase: ReturnType<typeof getSupabaseRouteC
 }
 
 async function registrarEnvio(a: {
-  p: any; r: ReturnType<typeof recalcular>; profileId: string; dataEnvio: string; processoId: string | null; criarProcesso: boolean;
+  p: any; r: ReturnType<typeof recalcular>; profileId: string; profile?: any; dataEnvio: string; processoId: string | null; criarProcesso: boolean;
   supabase: ReturnType<typeof getSupabaseRouteClient>;
 }): Promise<{ processoId: string | null; versao: number | null } | { erro: string }> {
   const { p, r, supabase } = a;
   const admin = getSupabaseAdmin();
-  const { data: orgao } = await supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle();
+  // Proposta completa no modelo da ASP (PDF + Word, com número NN/MG/AA).
+  // Sem a migração do documento: o PDF simples de antes.
   let pdf: Buffer;
+  let docx: Buffer | null = null;
+  let nome = nomeDoPdf(p.titulo, p.numero_revisao);
   try {
-    pdf = await gerarPdfProposta({
-      id: p.id, titulo: p.titulo, cliente: orgao?.razao_social || null, local: p.local, data: a.dataEnvio,
-      validadeDias: p.validade_dias, condicoes: p.condicoes, revisao: p.numero_revisao ?? 1, rascunho: false, resultado: r, logo: await lerLogo(),
-    });
+    if (p.documento_dados !== undefined) {
+      const doc = await documentoDaProposta(supabase, p, { profile: a.profile || { id: a.profileId }, data: a.dataEnvio, reservar: true });
+      pdf = await gerarPdfEnvio(doc);
+      docx = await gerarDocxProposta(doc);
+      nome = `${doc.nomeArquivo}.pdf`;
+    } else {
+      const { data: orgao } = await supabase.from("gp_orgaos").select("razao_social").eq("id", p.orgao_id).maybeSingle();
+      pdf = await gerarPdfProposta({
+        id: p.id, titulo: p.titulo, cliente: orgao?.razao_social || null, local: p.local, data: a.dataEnvio,
+        validadeDias: p.validade_dias, condicoes: p.condicoes, revisao: p.numero_revisao ?? 1, rascunho: false, resultado: r, logo: await lerLogo(),
+      });
+    }
   } catch (e: any) { return { erro: `Falha ao gerar o PDF: ${e?.message || e}` }; }
 
   let processoId = a.processoId;
@@ -195,12 +209,14 @@ async function registrarEnvio(a: {
     caminho = `${processoId}/propostas/v${versao}-${Date.now()}.pdf`;
   }
 
-  try { await uploadArquivo(caminho, pdf, "application/pdf"); }
-  catch (e: any) {
+  try {
+    await uploadArquivo(caminho, pdf, "application/pdf");
+    // O Word enviado fica ao lado do PDF (mesmo nome, .docx).
+    if (docx) await uploadArquivo(caminho.replace(/\.pdf$/, ".docx"), docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  } catch (e: any) {
     if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
     return { erro: e?.message || "Falha ao salvar o PDF." };
   }
-  const nome = nomeDoPdf(p.titulo, p.numero_revisao);
   if (versaoId) {
     await supabase.from("gp_processo_propostas").update({ arquivo: caminho, arquivo_nome: nome }).eq("id", versaoId);
     await supabase.from("gp_processos").update({ valor: r.totais.preco, updated_at: new Date().toISOString() }).eq("id", processoId!);

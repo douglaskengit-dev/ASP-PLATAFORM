@@ -39,6 +39,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     resultado: p.resultado, preco_total: p.preco_total, custo_total: p.custo_total, margem_total_pct: p.margem_total_pct,
     prazo_dias: p.prazo_dias, estimada: p.estimada, validade_dias: p.validade_dias, condicoes: p.condicoes,
     numero_revisao: numero, revisao_de: p.id, criado_por: profile.id, atualizado_por: profile.id,
+    // Documento ao cliente: mesmo número (84/MG/26 Rev 2) e os mesmos dados.
+    ...(p.numero !== undefined ? { numero: p.numero, numero_ano: p.numero_ano, documento_dados: p.documento_dados || {} } : {}),
   }).select("id").single();
   // Índice único em revisao_de: outra pessoa criou a revisão ao mesmo tempo.
   if (eIns?.code === "23505") return NextResponse.json({ erro: "Esta proposta já tem uma revisão. Atualize a tela." }, { status: 409 });

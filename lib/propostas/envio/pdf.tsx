@@ -1,0 +1,281 @@
+/** PDF da proposta no mesmo layout do Word (capa, carta, seções numeradas,
+ *  cabeçalho com os logotipos e rodapé com o selo e a página). */
+import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { lerImagem, type ImagemLida } from "./arquivos";
+import type { DocumentoProposta, Elemento } from "./tipos";
+
+// Sem hifenização automática (o react-pdf quebra "Ba-timetria").
+Font.registerHyphenationCallback((palavra) => [palavra]);
+
+const AZUL = "#DAEEF3";
+const CINZA = "#F2F2F2";
+const s = StyleSheet.create({
+  pagina: { paddingTop: 96, paddingBottom: 70, paddingHorizontal: 42, fontSize: 10, fontFamily: "Helvetica", color: "#000" },
+  topo: { position: "absolute", top: 22, left: 30, right: 30, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  logoAsp: { width: 125 },
+  logoAbendi: { width: 150 },
+  rodape: { position: "absolute", bottom: 18, right: 36, flexDirection: "row", alignItems: "flex-end" },
+  selo: { width: 58 },
+  pag: { fontSize: 8, marginRight: 6, marginBottom: 46 },
+  rascunho: { position: "absolute", top: 76, left: 42, right: 42, textAlign: "center", color: "#C00000", fontFamily: "Helvetica-Bold", fontSize: 9 },
+  capaTitulo: { marginTop: 120, fontSize: 18, fontFamily: "Helvetica-Bold", textAlign: "center", paddingHorizontal: 20 },
+  capaData: { marginTop: 70, fontSize: 18, fontFamily: "Helvetica-Bold", textAlign: "center" },
+  capaTab: { marginTop: 80, borderWidth: 0.7, borderColor: "#000", flexDirection: "row" },
+  confTit: { marginTop: 90, textAlign: "center", fontFamily: "Helvetica-Bold" },
+  confTxt: { textAlign: "center", fontSize: 9.5 },
+  p: { textAlign: "justify", marginBottom: 6, fontSize: 10, lineHeight: 1.3 },
+  li: { flexDirection: "row", marginBottom: 3, paddingLeft: 14 },
+  bullet: { width: 12 },
+  liTxt: { flex: 1, textAlign: "justify", fontSize: 10, lineHeight: 1.3 },
+  h1: { fontSize: 13, fontFamily: "Helvetica-Bold", marginTop: 14, marginBottom: 8 },
+  h2: { fontSize: 11.5, fontFamily: "Helvetica-Bold", marginTop: 10, marginBottom: 6 },
+  b: { fontFamily: "Helvetica-Bold" },
+  tab: { borderTopWidth: 0.7, borderLeftWidth: 0.7, borderColor: "#000", marginBottom: 10 },
+  tr: { flexDirection: "row" },
+  td: { borderRightWidth: 0.7, borderBottomWidth: 0.7, borderColor: "#000", paddingVertical: 2.5, paddingHorizontal: 4, fontSize: 9, justifyContent: "center" },
+  legenda: { fontSize: 8.5, fontFamily: "Helvetica-Oblique", textAlign: "center", marginTop: 2 },
+});
+
+/** Texto com **negrito**. */
+function Rico({ t, style, minPresenceAhead }: { t: string; style?: any; minPresenceAhead?: number }) {
+  const partes = t.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+  return (
+    <Text style={style} minPresenceAhead={minPresenceAhead}>
+      {partes.map((p, k) => (/^\*\*[^*]+\*\*$/.test(p) ? <Text key={k} style={s.b}>{p.slice(2, -2)}</Text> : p))}
+    </Text>
+  );
+}
+
+function Celula({ larg, children, fundo, alinhar, negrito }: { larg: number | string; children: any; fundo?: string; alinhar?: "left" | "center" | "right"; negrito?: boolean }) {
+  return (
+    <View style={[s.td, { width: larg as any, backgroundColor: fundo }]}>
+      <Text style={[{ textAlign: alinhar || "left" }, negrito ? s.b : {}]}>{children}</Text>
+    </View>
+  );
+}
+
+type Imgs = Map<string, ImagemLida | null>;
+
+/** "**Limpeza:**" ou texto terminado em ":" — fica com o que vem depois. */
+const tituloDeLista = (t: string) => /^\*\*[^*]+\*\*:?$/.test(t.trim()) || t.trim().endsWith(":");
+/** Elementos de altura limitada: podem ficar presos ao título anterior. */
+const curto = (e?: Elemento) => !!e && (e.t === "imagens" || e.t === "ficha" || e.t === "valores" || e.t === "termo"
+  || (e.t === "tabela" && e.linhas.length <= 8) || (e.t === "precos" && e.itens.length <= 8));
+
+/** Elementos em sequência; subtítulo + elemento curto não se separam na quebra de página. */
+function Elementos({ els, sec, cont, imgs, titulo }: { els: Elemento[]; sec: number; cont: { n: number }; imgs: Imgs; titulo?: any }) {
+  const out: any[] = [];
+  let i = 0;
+  if (titulo) {
+    if (curto(els[0])) { out.push(<View key="t" wrap={false}>{titulo}<Elem e={els[0]} sec={sec} cont={cont} imgs={imgs} /></View>); i = 1; }
+    else out.push(<View key="t">{titulo}</View>);
+  }
+  for (; i < els.length; i++) {
+    const e = els[i];
+    if ((e.t === "sub" || (e.t === "p" && tituloDeLista(e.texto))) && curto(els[i + 1])) {
+      out.push(<View key={i} wrap={false}><Elem e={e} sec={sec} cont={cont} imgs={imgs} /><Elem e={els[i + 1]} sec={sec} cont={cont} imgs={imgs} /></View>);
+      i++;
+    } else out.push(<Elem key={i} e={e} sec={sec} cont={cont} imgs={imgs} />);
+  }
+  return <>{out}</>;
+}
+
+function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: number }; imgs: Imgs }) {
+  switch (e.t) {
+    case "p": return <Rico t={e.texto} style={s.p} minPresenceAhead={tituloDeLista(e.texto) ? 40 : undefined} />;
+    case "lista":
+      return <View style={{ marginBottom: 4 }}>{e.itens.map((i, k) => (
+        <View key={k} style={s.li} wrap={false}><Text style={s.bullet}>•</Text><Rico t={i} style={s.liTxt} /></View>
+      ))}</View>;
+    case "sub": return <Text style={s.h2} minPresenceAhead={70}>{sec}.{++cont.n} {e.texto}</Text>;
+    case "termo":
+      return <View wrap={false}>
+        <Text style={[s.b, { marginTop: 6, marginBottom: 2 }]}>{sec}.{++cont.n} {e.titulo}</Text>
+        <View style={s.li}><Text style={s.bullet}>•</Text><Text style={s.liTxt}>{e.valor}</Text></View>
+      </View>;
+    case "ficha":
+      return <View style={{ marginBottom: 8 }} wrap={false}>
+        {e.titulo ? <Text style={[s.b, { marginBottom: 2 }]}>{e.titulo}</Text> : null}
+        {e.linhas.map(([a, b], k) => (
+          <View key={k} style={{ flexDirection: "row", marginBottom: 1.5 }}>
+            <Text style={[s.b, { width: "37%" }]}>{a}{a.endsWith(":") ? "" : ":"}</Text><Text style={{ flex: 1 }}>{b}</Text>
+          </View>
+        ))}
+      </View>;
+    case "tabela": {
+      const larg = `${100 / e.cab.length}%`;
+      return <View style={s.tab}>
+        {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
+        <View style={s.tr}>{e.cab.map((c, k) => <Celula key={k} larg={larg} fundo={AZUL} alinhar="center" negrito>{c}</Celula>)}</View>
+        {e.linhas.map((l, k) => <View key={k} style={s.tr} wrap={false}>{l.map((c, j) => <Celula key={j} larg={larg} alinhar="center">{c}</Celula>)}</View>)}
+      </View>;
+    }
+    case "imagens": {
+      const itens = e.itens.slice(0, 3).filter((i) => imgs.get(i.src));
+      if (!itens.length) return null;
+      const n = itens.length;
+      const maxL = n === 1 ? 330 : 500 / n - 10;
+      const maxA = n === 1 ? 260 : 180;
+      return <View wrap={false} style={{ marginBottom: 8 }}>
+        <View style={{ flexDirection: "row", justifyContent: "space-around", alignItems: "flex-end" }}>
+          {itens.map((i, k) => {
+            const im = imgs.get(i.src)!;
+            let w = maxL, h = (w * im.altura) / im.largura;
+            if (h > maxA) { h = maxA; w = (h * im.largura) / im.altura; }
+            return <View key={k} style={{ alignItems: "center", width: `${100 / n}%` }}>
+              <Image src={{ data: im.dados, format: im.formato }} style={{ width: w, height: h }} />
+              {i.legenda ? <Text style={s.legenda}>{i.legenda}</Text> : null}
+            </View>;
+          })}
+        </View>
+        {e.legenda ? <Text style={[s.legenda, { marginTop: 4 }]}>{e.legenda}</Text> : null}
+      </View>;
+    }
+    case "check":
+      return <View style={s.tab}>
+        <View style={s.tr} fixed>
+          <Celula larg="74%" fundo={AZUL} alinhar="center" negrito>Item</Celula>
+          <Celula larg="26%" fundo={AZUL} alinhar="center" negrito>Responsabilidade</Celula>
+        </View>
+        {e.grupos.map((g, k) => (
+          <View key={k}>
+            <View style={s.tr} wrap={false}>
+              <Celula larg="74%" fundo={CINZA} negrito>{g.titulo}</Celula>
+              <Celula larg="13%" fundo={CINZA} alinhar="center" negrito>ASP</Celula>
+              <Celula larg="13%" fundo={CINZA} alinhar="center" negrito>CLIENTE</Celula>
+            </View>
+            {g.linhas.map((l, j) => (
+              <View key={j} style={s.tr} wrap={false}>
+                <Celula larg="74%">{l.texto}</Celula>
+                <Celula larg="13%" alinhar="center">{l.asp ? "X" : "-"}</Celula>
+                <Celula larg="13%" alinhar="center">{l.cliente ? "X" : "-"}</Celula>
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>;
+    case "precos":
+      return <View style={s.tab}>
+        {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
+        <View style={s.tr}>
+          <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>Item</Celula>
+          <Celula larg="67%" fundo={AZUL} alinhar="center" negrito>Descrição</Celula>
+          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>Preço do Item</Celula>
+        </View>
+        {e.itens.map((i, k) => (
+          <View key={k} style={s.tr} wrap={false}>
+            <Celula larg="8%" alinhar="center">{i.n}</Celula>
+            <Celula larg="67%">{i.descricao}</Celula>
+            <Celula larg="25%" alinhar="right">{i.preco}</Celula>
+          </View>
+        ))}
+        {e.total ? <View style={s.tr} wrap={false}>
+          <Celula larg="8%">{""}</Celula>
+          <Celula larg="67%" alinhar="right" negrito>{e.rotuloTotal || "Total"}</Celula>
+          <Celula larg="25%" alinhar="right" negrito>{e.total}</Celula>
+        </View> : null}
+      </View>;
+    case "valores":
+      return <View style={s.tab} wrap={false}>
+        {e.linhas.map(([a, b], k) => (
+          <View key={k} style={s.tr}><Celula larg="70%" negrito>{a}</Celula><Celula larg="30%" alinhar="right" negrito>{b}</Celula></View>
+        ))}
+      </View>;
+  }
+}
+
+function Moldura({ logos, rascunho }: { logos: Record<string, ImagemLida | null>; rascunho: boolean }) {
+  return <>
+    <View style={s.topo} fixed>
+      {logos.asp ? <Image src={{ data: logos.asp.dados, format: logos.asp.formato }} style={s.logoAsp} /> : <Text style={s.b}>ASP — Advanced Services Provider</Text>}
+      {logos.abendi ? <Image src={{ data: logos.abendi.dados, format: logos.abendi.formato }} style={s.logoAbendi} /> : null}
+    </View>
+    {rascunho ? <Text style={s.rascunho} fixed>RASCUNHO — PROPOSTA AINDA NÃO APROVADA, NÃO ENVIAR AO CLIENTE</Text> : null}
+    <View style={s.rodape} fixed>
+      <Text style={s.pag} render={({ pageNumber }) => String(pageNumber)} />
+      {logos.selo ? <Image src={{ data: logos.selo.dados, format: logos.selo.formato }} style={s.selo} /> : null}
+    </View>
+  </>;
+}
+
+function Pdf({ d, imgs, logos }: { d: DocumentoProposta; imgs: Imgs; logos: Record<string, ImagemLida | null> }) {
+  const c = d.capa;
+  const linhasCapa: [string, string][] = [["Att.:", c.att], ["Tel.:", c.tel], ["E-mail:", c.email]].filter(([, v]) => v) as [string, string][];
+  const nAss = d.assinantes.length;
+  return (
+    <Document title={c.titulo} author="ASP Serviços Industriais Ltda.">
+      <Page size="A4" style={s.pagina}>
+        <Moldura logos={logos} rascunho={d.rascunho} />
+        <Text style={s.capaTitulo}>{c.titulo}</Text>
+        <Text style={s.capaData}>{c.mesAno}</Text>
+        <View style={s.capaTab}>
+          <View style={{ width: "79%" }}>
+            {[["Preparado para:", c.cliente] as [string, string], ...linhasCapa].map(([r, v], k) => (
+              <View key={k} style={[s.tr, { borderBottomWidth: k < linhasCapa.length ? 0.7 : 0, borderColor: "#000" }]}>
+                <Text style={[s.b, { width: "22%", padding: 6, borderRightWidth: 0.7, borderColor: "#000" }]}>{r}</Text>
+                <Text style={[{ flex: 1, padding: 6 }, k === 0 ? s.b : {}]}>{v}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ width: "21%", borderLeftWidth: 0.7, borderColor: "#000", justifyContent: "center", alignItems: "center", padding: 4 }}>
+            <Text style={{ fontSize: 12, textAlign: "center" }}>Proposta</Text>
+            <Text style={{ fontSize: 12, textAlign: "center" }}>{c.numero}</Text>
+          </View>
+        </View>
+        <Text style={s.confTit}>NOTA DE CONFIDENCIALIDADE</Text>
+        <Text style={s.confTxt}>O conteúdo desta proposta é estritamente confidencial, e não deverá ser repassado a terceiros sem a autorização por escrito da ASP Serviços Industriais Ltda.</Text>
+      </Page>
+
+      <Page size="A4" style={s.pagina}>
+        <Moldura logos={logos} rascunho={d.rascunho} />
+        <Text style={{ textAlign: "right", marginBottom: 16 }}>{d.carta.cidadeData}</Text>
+        <Text>À</Text>
+        <Text style={[s.b, { marginBottom: 10 }]}>{d.carta.cliente}</Text>
+        {d.carta.att ? <Text style={[s.b, { marginBottom: 10 }]}>Att. {d.carta.att}</Text> : null}
+        <Text style={{ marginBottom: 12 }}>{d.carta.saudacao}</Text>
+        <Text style={[s.b, { marginBottom: 12, textAlign: "justify" }]}>{d.carta.ref}</Text>
+        <Elementos els={d.carta.elementos} sec={0} cont={{ n: 0 }} imgs={imgs} />
+        <Text style={{ marginTop: 12, marginBottom: 30 }}>{d.carta.fecho}</Text>
+        <View style={{ flexDirection: "row", justifyContent: "space-between" }} wrap={false}>
+          {d.assinantes.map((a, k) => {
+            const al = nAss > 1 && k === nAss - 1 ? "right" : "left";
+            return <View key={k} style={{ width: `${100 / nAss}%` }}>
+              <Text style={[s.b, { textAlign: al }]}>{a.nome}</Text>
+              {[a.cargo, a.telefone, a.celular].filter(Boolean).map((v, j) => <Text key={j} style={{ textAlign: al }}>{v}</Text>)}
+            </View>;
+          })}
+        </View>
+      </Page>
+
+      <Page size="A4" style={s.pagina}>
+        <Moldura logos={logos} rascunho={d.rascunho} />
+        {d.secoes.map((sec, k) => {
+          const cont = { n: 0 };
+          return <View key={k}>
+            <Elementos els={sec.elementos} sec={k + 1} cont={cont} imgs={imgs}
+              titulo={<Text style={s.h1} minPresenceAhead={90}>{k + 1}. {sec.titulo}</Text>} />
+          </View>;
+        })}
+      </Page>
+    </Document>
+  );
+}
+
+function fontes(d: DocumentoProposta): string[] {
+  const out = new Set<string>();
+  const ver = (e: Elemento) => { if (e.t === "imagens") e.itens.forEach((i) => out.add(i.src)); };
+  d.carta.elementos.forEach(ver);
+  d.secoes.forEach((x) => x.elementos.forEach(ver));
+  return Array.from(out);
+}
+
+export async function gerarPdfEnvio(d: DocumentoProposta): Promise<Buffer> {
+  const imgs: Imgs = new Map();
+  for (const src of fontes(d)) imgs.set(src, await lerImagem(src));
+  const logos = {
+    asp: await lerImagem("modelo:logo-asp.png"),
+    abendi: await lerImagem("modelo:logo-abendi.jpg"),
+    selo: await lerImagem("modelo:selo-rodape.png"),
+  };
+  return renderToBuffer(<Pdf d={d} imgs={imgs} logos={logos} />);
+}

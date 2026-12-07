@@ -16,6 +16,7 @@ import {
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
+import DocumentoCliente from "./DocumentoCliente";
 import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas/situacao";
 import { acoesPossiveis, aprovaProposta, PEDE_MOTIVO, podeRevisar, resultadoDaResposta, ROTULO_ACAO, VALIDADE_PADRAO, type AcaoProposta } from "@/lib/propostas/fluxo";
 
@@ -252,12 +253,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <span className="detalhe">Condições no documento (pagamento, o que o cliente fornece, exclusões…) · opcional</span>
           <textarea value={condicoes} disabled={!editavel} rows={3} maxLength={4000} onChange={(e) => { setCondicoes(e.target.value); setSujo(true); }} />
         </label>
-        <p className="detalhe" style={{ gridColumn: "1 / -1", margin: 0 }}>
-          O documento mostra o preço por item, o total e o total com opcionais, prazo, validade e condições; não mostra custo nem margem.{" "}
-          <a href={`/api/propostas/${p.id}/documento`}>{p.tem_documento ? "Baixar o PDF enviado" : p.situacao === "aprovada" ? "Baixar o PDF" : "Pré-visualizar o PDF"}</a>
-          {sujo && " (salve antes para ver as mudanças)"}
-        </p>
       </div>
+      <DocumentoCliente id={p.id} sujo={sujo} temDocumento={p.tem_documento} />
 
       {/* Exportação do cálculo interno (Gerência e Administração) */}
       {aprovaProposta(perfil) && (

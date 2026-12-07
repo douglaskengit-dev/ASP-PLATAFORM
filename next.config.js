@@ -32,7 +32,8 @@ const nextConfig = {
         "./node_modules/@tesseract.js-data/por/4.0.0_best_int/**",
       ],
       // Logotipo do PDF da proposta, lido do disco pelo servidor.
-      "/api/propostas/**": ["./public/assets/header-logo.png"],
+      // Proposta para o cliente: modelo Word (capa/cabeçalho/rodapé) e fotos padrão.
+      "/api/propostas/**": ["./public/assets/header-logo.png", "./lib/propostas/modelo/**"],
     },
   },
 };
