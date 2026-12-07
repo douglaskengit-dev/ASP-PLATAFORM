@@ -6,7 +6,7 @@
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { ULTIMA_FASE } from "@/lib/asp/fases";
 import {
-  anoDoCodigo, codigoRepetido, ContatoRef, ContextoProjeto, DadosProjeto, hojeBrasil,
+  anoDoCodigo, cadastroCompleto, codigoRepetido, ContatoRef, ContextoProjeto, DadosProjeto, hojeBrasil,
   iniciaisDoNome, inspecaoPadraoDoProjeto, normalizarCodigoProjeto, ProjetoRef, ResultadoValidacao, validarProjeto,
 } from "@/lib/validacao";
 
@@ -69,11 +69,13 @@ export async function contextoDoBanco(opts: {
 
   if (opts.clienteId) {
     const [{ data: cli }, { data: projs }, { data: contatos }] = await Promise.all([
-      admin.from("gp_orgaos").select("id, excluido_em").eq("id", opts.clienteId).maybeSingle(),
+      // "*": antes da migração não existe a coluna pre_cadastro.
+      admin.from("gp_orgaos").select("*").eq("id", opts.clienteId).maybeSingle(),
       admin.from("gp_projetos").select(CAMPOS_REF).eq("cliente_id", opts.clienteId).is("excluido_em", null),
       admin.from("gp_orgaos_contatos").select("id, nome_completo").eq("orgao_id", opts.clienteId),
     ]);
     ctx.clienteValido = !!cli && (!cli.excluido_em || opts.clienteAtual === opts.clienteId);
+    ctx.clientePreCadastro = !!cli && !cadastroCompleto(cli);
     ctx.projetosCliente = (projs || []).map(paraRef);
     ctx.contatos = (contatos || []) as ContatoRef[];
   }

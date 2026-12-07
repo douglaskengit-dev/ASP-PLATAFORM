@@ -177,7 +177,7 @@ export async function executarFerramenta(sb: SupabaseClient, nome: string, e: En
         .slice(0, LIMITE)
         .map((p: any) => ({
           id: p.id, codigo: p.codigo_projeto, pedido_compra: p.pedido_compra, cliente: p.cliente?.razao_social,
-          cidade: p.cliente ? `${p.cliente.cidade}/${p.cliente.uf}` : null, responsavel: p.responsavel_projeto,
+          cidade: p.cliente ? [p.cliente.cidade, p.cliente.uf].filter(Boolean).join("/") || null : null, responsavel: p.responsavel_projeto,
           aberto_em: p.data_abertura, concluido_em: p.concluido_em,
           qtd_os: (p.inspecoes || []).filter((i: any) => !i.excluido_em).length,
           link: `/projetos/${p.id}`,

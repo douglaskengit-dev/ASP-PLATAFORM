@@ -25,6 +25,7 @@ import FormularioTanque from "@/app/components/FormularioTanque";
 import { erroDoTanque, TANQUE_FORM_VAZIO, type TanqueForm } from "@/lib/asp/tanque";
 import { encadearDatas, type OsPlanejada } from "@/lib/propostas/plano-os";
 import { formatarMoeda } from "@/lib/extenso";
+import { faltasDoCadastro } from "@/lib/validacao";
 import type { Oportunidade, Procedimento } from "./tipos";
 import s from "./crm.module.css";
 
@@ -130,6 +131,15 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
     }).catch(() => setPlano(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [op.id]);
+  // Cliente em pré-cadastro (sem CNPJ, cidade ou UF) não abre projeto: avisa já na abertura.
+  const [preCadastro, setPreCadastro] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!op.orgao?.id) return;
+    fetch(`/api/orgaos/${op.orgao.id}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+      const o = d?.orgao;
+      setPreCadastro(o?.pre_cadastro ? faltasDoCadastro(o) : null);
+    }).catch(() => {});
+  }, [op.orgao?.id]);
   // Código sugerido pela data de abertura (= data do ganho); só troca se o campo ainda tem a sugestão.
   useEffect(() => {
     if (feitos.projetoId || !dataGanho) return;
@@ -196,6 +206,7 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
   // Conferência local (as rotas conferem de novo).
   const faltas: string[] = [];
   if (!op.orgao?.id) faltas.push("Escolha o cliente da oportunidade (em Dados) antes de abrir o projeto.");
+  if (preCadastro && !feitos.projetoId) faltas.push(`O cliente está em pré-cadastro: complete ${preCadastro.join(", ") || "o cadastro"} em Clientes antes de abrir o projeto.`);
   if (!dataGanho || dataGanho > hoje) faltas.push("Data do ganho: informe uma data até hoje.");
   if (!feitos.projetoId) {
     if (!codigo.trim()) faltas.push("Informe o código do projeto.");
@@ -302,6 +313,12 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, onFe
         <p className={s.fichaSub}>
           {op.orgao?.razao_social || "Sem cliente"} · cria o projeto, {usarPlano ? `${nAcriar} OS${nAcriar === 1 ? "" : "s"}` : "a OS"} e os agendamentos da inspeção e da execução. A equipe escalada é avisada como em qualquer agendamento; equipamentos e checklist a Operação completa na OS.
         </p>
+        {preCadastro && !feitos.projetoId && op.orgao?.id && (
+          <p role="alert" style={{ margin: "0 0 10px", padding: "8px 12px", borderRadius: 8, background: "var(--pendente-bg)", color: "var(--pendente)" }}>
+            <strong>Cliente em pré-cadastro</strong> — falta {preCadastro.join(", ") || "completar o cadastro"}.{" "}
+            <Link href={`/orgaos/${op.orgao.id}`}>Complete o cadastro do cliente</Link> antes de abrir o projeto.
+          </p>
+        )}
 
         <section className={s.bloco}>
           <h3>Ganho e projeto</h3>

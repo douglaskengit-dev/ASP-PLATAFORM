@@ -10,6 +10,7 @@
     "manual:robo": "node scripts/gerar-manual-assistente.js",
     "miniaturas:coleta": "node scripts/gerar-miniaturas-coleta.js",
     "teste:dashboard": "node scripts/testar-dashboard-comercial.js",
+    "teste:pre-cadastro": "node scripts/testar-pre-cadastro.js",
     "teste:proposta": "node scripts/testar-calculo-proposta.js"
   },
   "dependencies": {

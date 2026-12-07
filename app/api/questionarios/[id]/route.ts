@@ -4,6 +4,7 @@ import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { podeUsarCrm } from "@/lib/validacao";
 import { MSG_MIGRACAO_QUESTIONARIOS } from "@/lib/questionarios/api";
 import { listarAnexos } from "@/lib/questionarios/anexos";
+import { cartaoCadastro, respostasQueValem } from "@/lib/orgaos/pre-cadastro-api";
 import { removerArquivos } from "@/lib/processos/arquivos";
 import { diferencas, normalizarRespostas, QUESTIONARIOS, valorNoCaminho, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
@@ -24,7 +25,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (a.resp) return a.resp;
   const supabase = getSupabaseRouteClient();
   const { data: q, error } = await supabase.from("gp_questionarios")
-    .select("*, orgao:gp_orgaos(id, razao_social, cidade, uf), autor:gp_profiles!gp_questionarios_criado_por_fkey(nome_completo), revisor:gp_profiles!gp_questionarios_revisado_por_fkey(nome_completo)")
+    .select("*, orgao:gp_orgaos(*), autor:gp_profiles!gp_questionarios_criado_por_fkey(nome_completo), revisor:gp_profiles!gp_questionarios_revisado_por_fkey(nome_completo)")
     .eq("id", params.id).maybeSingle();
   if (error && faltaMigracaoCrm(error)) return NextResponse.json({ erro: MSG_MIGRACAO_QUESTIONARIOS }, { status: 409 });
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
@@ -41,6 +42,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       revisao_iniciada_em: q.revisao_iniciada_em, revisado_em: q.revisado_em, revisado_por: q.revisor?.nome_completo || null,
     },
     anexos: await listarAnexos(q.id).catch(() => []),
+    // Cliente em pré-cadastro: o que o questionário pode completar no cadastro.
+    cadastro: q.situacao === "enviado" ? null : await cartaoCadastro(q.orgao, respostasQueValem(q)).catch(() => null),
     correcoes: (corr || []).map((c: any) => ({
       id: c.id, campo: c.campo, valor_cliente: c.valor_cliente, valor_revisado: c.valor_revisado, motivo: c.motivo,
       em: c.corrigido_em, por: c.autor?.nome_completo || null,

@@ -14,7 +14,7 @@ import AvisoCliente from "@/app/components/AvisoCliente";
 import { ETAPAS_FLUXO } from "@/lib/processos/etapas";
 import { resumoComercialCliente, situacaoProximaAcao, TIPOS_ATIVIDADE } from "@/lib/validacao/crm";
 import {
-  mesclar, normalizarCidade, normalizarCnpj, normalizarEspacos, novoResultado, ResultadoValidacao, ROTULOS_CLIENTE, ROTULOS_RECORRENCIA,
+  cidadeUf, faltasDoCadastro, mesclar, normalizarCidade, normalizarCnpj, normalizarEspacos, novoResultado, ResultadoValidacao, ROTULOS_CLIENTE, ROTULOS_RECORRENCIA,
   ROTULO_STATUS_RECORRENCIA, temErros, validarCliente, validarContato, validarRecorrencia, type ProximoServico,
 } from "@/lib/validacao";
 
@@ -112,9 +112,9 @@ export default function OrgaoDetalhePage() {
     setTipoEnte(o.tipo_ente);
     setRazaoSocial(o.razao_social);
     setCnpj(mascaraCnpj(o.cnpj || ""));
-    setCidade(o.cidade);
+    setCidade(o.cidade || "");
     setEndereco((o as any).endereco || "");
-    setUf(o.uf);
+    setUf(o.uf || "");
     setRecorrencia({
       recorrente: (o as any).recorrente === true,
       periodicidadeMeses: (o as any).periodicidade_meses ? String((o as any).periodicidade_meses) : "",
@@ -317,7 +317,7 @@ export default function OrgaoDetalhePage() {
     <main>
       <header className="topo">
         <h1>
-          {orgao.razao_social} — {orgao.cidade}/{orgao.uf}
+          {orgao.razao_social} — {cidadeUf(orgao)}
         </h1>
         <p>Cliente</p>
       </header>
@@ -330,6 +330,11 @@ export default function OrgaoDetalhePage() {
         <section className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h2>Dados do cliente</h2>
+            {(orgao as any).pre_cadastro && (
+              <p style={{ flexBasis: "100%", margin: "0 0 4px", padding: "8px 12px", borderRadius: 8, background: "var(--pendente-bg)", color: "var(--pendente)" }}>
+                <strong>Pré-cadastro</strong> — falta: {faltasDoCadastro(orgao as any).join(", ")}. Dá para criar questionário e proposta; para abrir o projeto (Fechar ganho), clique em Editar cadastro e complete. O questionário respondido também completa, na revisão.
+              </p>
+            )}
             <button className="btn secondary" onClick={() => {
               if (editando) { preencherEdicao(orgao); setTentouEdicao(false); setServidorEdicao(novoResultado()); setMensagemEdicao(null); }
               setEditando((v) => !v);
@@ -342,9 +347,9 @@ export default function OrgaoDetalhePage() {
             <p style={{ overflowWrap: "anywhere" }}>
               <strong>Razão social:</strong> {orgao.razao_social}
               <br />
-              <strong>CNPJ:</strong> {mascaraCnpj(orgao.cnpj)}
+              <strong>CNPJ:</strong> {orgao.cnpj ? mascaraCnpj(orgao.cnpj) : "— não informado"}
               <br />
-              <strong>Cidade/UF:</strong> {orgao.cidade}/{orgao.uf}
+              <strong>Cidade/UF:</strong> {cidadeUf(orgao)}
               <br />
               <strong>Endereço:</strong> {(orgao as any).endereco || "— não informado"}
               <br />

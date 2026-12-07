@@ -213,6 +213,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       endereco: normalizarEspacos(body.endereco) || null,
       // Recorrência: só com a coluna no banco (migração) e quando a tela mandou.
       ...("recorrente" in atual && typeof body.recorrente === "boolean" ? recorrenciaParaGravar(body) : {}),
+      // Salvo pelo formulário completo (CNPJ, cidade e UF validados): deixa de ser pré-cadastro.
+      ...("pre_cadastro" in atual ? { pre_cadastro: false } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", params.id)
