@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import TituloPagina from "@/app/components/TituloPagina";
 import { ROTULO_SITUACAO, TIPOS_QUESTIONARIO, type SituacaoQuestionario } from "@/lib/questionarios/definicoes";
+import PreCadastroCliente from "@/app/components/PreCadastroCliente";
 
 interface Item {
   id: string; token: string; tipo: string; titulo: string; situacao: SituacaoQuestionario; cliente: string | null;
   criado_em: string; respondido_em: string | null; revisado_em: string | null; criado_por: string | null;
 }
-interface Orgao { id: string; razao_social: string; cidade?: string; uf?: string }
+interface Orgao { id: string; razao_social: string; cidade?: string | null; uf?: string | null; pre_cadastro?: boolean }
 interface ContatoOpcao { id: string; nome_completo: string; cargo?: string; ativo?: boolean }
 
 const COR: Record<SituacaoQuestionario, string> = { enviado: "var(--texto-suave)", respondido: "var(--pendente)", em_revisao: "var(--primaria)", revisado: "var(--sucesso)" };
@@ -29,6 +30,9 @@ export default function QuestionariosPage() {
   const [criado, setCriado] = useState<{ id: string; token: string; preenchidos: number } | null>(null);
   const [copiado, setCopiado] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<"" | SituacaoQuestionario>("");
+  const [preCadastro, setPreCadastro] = useState(false);
+  const [contatoNovo, setContatoNovo] = useState<string | null>(null);
+  const [avisoPre, setAvisoPre] = useState<string[]>([]);
 
   const carregar = useCallback(async () => {
     const r = await fetch("/api/questionarios", { cache: "no-store" });
@@ -49,9 +53,9 @@ export default function QuestionariosPage() {
     fetch(`/api/orgaos/${novo.orgaoId}`).then((r) => r.json()).then((d) => {
       const ativos: ContatoOpcao[] = (d.orgao?.contatos || []).filter((c: ContatoOpcao) => c.ativo !== false);
       setContatos(ativos);
-      setNovo((n) => ({ ...n, contatoId: ativos[0]?.id || "nenhum" }));
+      setNovo((n) => ({ ...n, contatoId: (contatoNovo && ativos.some((c) => c.id === contatoNovo) ? contatoNovo : ativos[0]?.id) || "nenhum" }));
     }).catch(() => {});
-  }, [novo.orgaoId]);
+  }, [novo.orgaoId, contatoNovo]);
 
   async function criar(e: React.FormEvent) {
     e.preventDefault();
@@ -84,10 +88,14 @@ export default function QuestionariosPage() {
         <h2 style={{ marginTop: 0 }}>Novo questionário</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "end" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="detalhe">Cliente</span>
-            <select value={novo.orgaoId} required onChange={(e) => setNovo((n) => ({ ...n, orgaoId: e.target.value }))}>
+            <span className="detalhe" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              Cliente
+              <button type="button" style={{ background: "none", border: 0, padding: 0, color: "var(--primaria)", cursor: "pointer", fontSize: 13 }}
+                onClick={() => setPreCadastro((v) => !v)}>{preCadastro ? "Fechar" : "+ Possível cliente"}</button>
+            </span>
+            <select value={novo.orgaoId} required onChange={(e) => { setAvisoPre([]); setNovo((n) => ({ ...n, orgaoId: e.target.value })); }}>
               <option value="">— escolha —</option>
-              {orgaos.map((o) => <option key={o.id} value={o.id}>{o.razao_social}{o.cidade ? ` (${o.cidade}/${o.uf})` : ""}</option>)}
+              {orgaos.map((o) => <option key={o.id} value={o.id}>{o.razao_social}{o.cidade ? ` (${o.cidade}${o.uf ? `/${o.uf}` : ""})` : ""}{o.pre_cadastro ? " · pré-cadastro" : ""}</option>)}
             </select>
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -108,6 +116,24 @@ export default function QuestionariosPage() {
           )}
           <button type="submit" className="btn-azul" disabled={criando}>{criando ? "Criando…" : "Criar e gerar link"}</button>
         </div>
+        {preCadastro && (
+          <PreCadastroCliente
+            onCancelar={() => setPreCadastro(false)}
+            onCriado={(o, contatoId, avisos) => {
+              setAvisoPre(avisos);
+              setOrgaos((l) => [...l.filter((x) => x.id !== o.id), o].sort((a, b) => a.razao_social.localeCompare(b.razao_social, "pt-BR")));
+              setContatoNovo(contatoId);
+              setNovo((n) => ({ ...n, orgaoId: o.id }));
+              setPreCadastro(false);
+            }}
+          />
+        )}
+        {avisoPre.length > 0 && novo.orgaoId && avisoPre.map((a) => <p key={a} className="detalhe" style={{ margin: "8px 0 0", color: "var(--pendente)" }}>Atenção: {a}</p>)}
+        {novo.orgaoId && orgaos.find((o) => o.id === novo.orgaoId)?.pre_cadastro && (
+          <p className="detalhe" style={{ margin: "10px 0 0" }}>
+            Cliente em pré-cadastro: o questionário pede empresa, CNPJ, cidade/UF, endereço e responsável. Na revisão, use “Completar o cadastro” para trazer as respostas para o cadastro. O CNPJ, a cidade e a UF são exigidos só no Fechar ganho.
+          </p>
+        )}
         {criado && (
           <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "var(--sucesso-bg)" }}>
             <strong>Link pronto para enviar ao cliente:</strong>

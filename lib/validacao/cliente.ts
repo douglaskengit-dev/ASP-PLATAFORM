@@ -434,3 +434,139 @@ export function msgVersaoCliente(updatedAt: string | null | undefined, oQue: "cl
   } catch { /* sem hora */ }
   return `Outra pessoa alterou este ${oQue}${hora ? ` às ${hora}` : ""} — recarregue (suas alterações não foram gravadas).`;
 }
+
+// ── Pré-cadastro (possível cliente) ──────────────────────────────────────────
+// Para criar o questionário antes de ter os dados todos: só o nome é
+// obrigatório. O questionário respondido completa o cadastro (botão na
+// revisão), e o cadastro completo (CNPJ, cidade e UF) é exigido para abrir
+// projeto (Fechar ganho).
+
+const SIGLAS_UF = new Set("AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" "));
+export const ufValida = (uf: string | null | undefined) => SIGLAS_UF.has(normalizarEspacos(uf).toUpperCase());
+
+export interface DadosPreCadastro {
+  razaoSocial?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
+  contato?: DadosContato | null;
+}
+
+/** Contato do pré-cadastro: nome e um jeito de falar (e-mail ou telefone); cargo opcional. */
+export function validarContatoPreCadastro(c: DadosContato, prefixo = "contato."): ResultadoValidacao {
+  const r = novoResultado();
+  if (contatoVazio(c)) return r;
+  if (!normalizarNome(c.nomeCompleto)) addErro(r, prefixo + "nomeCompleto", "Informe o nome do contato.");
+  const email = normalizarEmail(c.email);
+  if (email && !emailValido(email)) addErro(r, prefixo + "email", "E-mail inválido (ex.: nome@empresa.com.br).");
+  if (!email && !c.telefone?.trim()) addErro(r, prefixo + "email", "Informe o e-mail ou o telefone do contato.");
+  if (c.telefone?.trim() && !telefoneValido(c.telefone)) addAviso(r, prefixo + "telefone", "Telefone fora do padrão: DDD + 8 dígitos (fixo) ou 9 (celular).");
+  return r;
+}
+
+export function validarPreCadastro(d: DadosPreCadastro, ctx: ContextoCliente = {}): ResultadoValidacao {
+  const r = novoResultado();
+  const nome = normalizarEspacos(d.razaoSocial);
+  if (!nome) addErro(r, "razaoSocial", "Informe o nome da empresa.");
+  else {
+    const igual = (ctx.clientes || []).find((c) => c.id !== ctx.excluirId && normalizarRazaoSocial(c.razao_social) === normalizarRazaoSocial(nome));
+    if (igual) addErro(r, "razaoSocial", `Já existe o cliente “${descreverCliente(igual)}” — escolha-o na lista.`);
+    else clientesParecidos(nome, ctx).forEach((c) => addAviso(r, "razaoSocial", `Parecido com o cliente já cadastrado “${descreverCliente(c)}”.`));
+  }
+  if (d.uf?.trim() && !ufValida(d.uf)) addErro(r, "uf", "UF inválida.");
+  if (d.cidade?.trim() && !d.uf?.trim()) addErro(r, "uf", "Escolha a UF da cidade.");
+  if (d.contato) {
+    const rc = validarContatoPreCadastro(d.contato);
+    Object.entries(rc.erros).forEach(([k, l]) => l.forEach((m) => addErro(r, k, m)));
+    Object.entries(rc.avisos).forEach(([k, l]) => l.forEach((m) => addAviso(r, k, m)));
+  }
+  return r;
+}
+
+/** Linha de gp_orgaos (só o que importa aqui). */
+export interface CadastroAtual {
+  razao_social?: string | null; cnpj?: string | null; cidade?: string | null; uf?: string | null; endereco?: string | null;
+  pre_cadastro?: boolean | null;
+}
+
+/** false só para pré-cadastro ainda não completado (clientes antigos sem CNPJ seguem valendo). */
+export const cadastroCompleto = (o: CadastroAtual | null | undefined) => !o || o.pre_cadastro !== true;
+
+/** Tem o que o cadastro completo exige: nome, CNPJ, cidade e UF. */
+export const temDadosCompletos = (o: CadastroAtual) =>
+  !!(normalizarEspacos(o.razao_social) && normalizarCnpj(o.cnpj) && normalizarEspacos(o.cidade) && ufValida(o.uf));
+
+/** O que falta no pré-cadastro, para mostrar ("CNPJ, cidade e UF"). */
+export function faltasDoCadastro(o: CadastroAtual): string[] {
+  const f: string[] = [];
+  if (!normalizarCnpj(o.cnpj)) f.push("CNPJ");
+  if (!normalizarEspacos(o.cidade)) f.push("cidade");
+  if (!ufValida(o.uf)) f.push("UF");
+  return f;
+}
+
+/** "Paulínia / SP", "Paulínia-SP", "Paulínia, SP", "Paulínia SP" → cidade e UF. */
+export function separarCidadeUf(v: string | null | undefined): { cidade: string; uf: string } {
+  const s = normalizarEspacos(v);
+  const m = /^(.*?)[\s]*(?:[\/,\-–]|\s)\s*([A-Za-z]{2})$/.exec(s);
+  if (m && ufValida(m[2]) && m[1].trim()) return { cidade: normalizarCidade(m[1].replace(/[\/,\-–]\s*$/, "")), uf: m[2].toUpperCase() };
+  return { cidade: s ? normalizarCidade(s) : "", uf: "" };
+}
+
+/** Campo do cadastro que o questionário pode preencher. */
+export interface SugestaoCadastro {
+  campo: "razaoSocial" | "cnpj" | "cidade" | "uf" | "endereco";
+  rotulo: string;
+  atual: string;
+  novo: string;
+  /** Vem marcado quando o cadastro está em branco. */
+  marcado: boolean;
+  /** Problema que impede usar (ex.: CNPJ inválido ou de outro cliente). */
+  erro?: string;
+}
+
+/** Compara o cadastro com o que o cliente respondeu no questionário
+ *  (empresa, cnpj, cidade_uf, endereco, resp_*). Devolve só o que muda e o
+ *  contato novo (se o responsável ainda não é contato do cliente). */
+export function sugestoesDoQuestionario(
+  atual: CadastroAtual,
+  respostas: Record<string, unknown>,
+  ctx: ContextoCliente & { contatos?: ContatoExistente[] } = {}
+): { campos: SugestaoCadastro[]; contato: DadosContato | null; contatoErro?: string } {
+  const txt = (k: string) => (typeof respostas[k] === "string" ? normalizarEspacos(respostas[k] as string) : "");
+  const { cidade, uf } = separarCidadeUf(txt("cidade_uf"));
+  const cnpj = normalizarCnpj(txt("cnpj"));
+  const campos: SugestaoCadastro[] = [];
+  const add = (campo: SugestaoCadastro["campo"], rotulo: string, a: string, n: string, igual: (x: string, y: string) => boolean, erro?: string) => {
+    if (!n || igual(a, n)) return;
+    campos.push({ campo, rotulo, atual: a, novo: n, marcado: !a && !erro, erro });
+  };
+  const eqTexto = (x: string, y: string) => normalizarTexto(x) === normalizarTexto(y);
+  add("razaoSocial", "Razão social", normalizarEspacos(atual.razao_social), txt("empresa"), eqTexto);
+  let erroCnpj: string | undefined;
+  if (cnpj) {
+    if (!cnpjValido(cnpj)) erroCnpj = "CNPJ inválido — confira com o cliente.";
+    else { const rep = cnpjRepetido(cnpj, ctx); if (rep) erroCnpj = `CNPJ já cadastrado para “${descreverCliente(rep)}”.`; }
+  }
+  add("cnpj", "CNPJ", normalizarCnpj(atual.cnpj), cnpj, (x, y) => x === y, erroCnpj);
+  add("cidade", "Cidade", normalizarEspacos(atual.cidade), cidade, eqTexto);
+  add("uf", "UF", normalizarEspacos(atual.uf).toUpperCase(), uf, (x, y) => x === y);
+  add("endereco", "Endereço", normalizarEspacos(atual.endereco), txt("endereco"), eqTexto);
+
+  let contato: DadosContato | null = null, contatoErro: string | undefined;
+  const c: DadosContato = { nomeCompleto: txt("resp_nome"), cargo: txt("resp_cargo"), email: txt("resp_email"), telefone: txt("resp_telefone") };
+  if (normalizarNome(c.nomeCompleto)) {
+    const existentes = ctx.contatos || [];
+    const ja = existentes.some((e) => normalizarNome(e.nome_completo) === normalizarNome(c.nomeCompleto)
+      || (!!normalizarEmail(c.email) && normalizarEmail(e.email) === normalizarEmail(c.email)));
+    if (!ja) {
+      contato = c;
+      const rc = validarContatoPreCadastro(c, "");
+      const e = Object.values(rc.erros)[0]?.[0];
+      if (e) contatoErro = e;
+    }
+  }
+  return { campos, contato, contatoErro };
+}
+
+/** "Paulínia/SP", só a parte que existe, ou "—" (pré-cadastro sem local). */
+export const cidadeUf = (o: { cidade?: string | null; uf?: string | null }) => [o.cidade, o.uf].filter((x) => x && String(x).trim()).join("/") || "—";

@@ -290,7 +290,7 @@ export default function AnaliseTRConteudo({
       <section className="card">
         <h2>1. Órgão e TR</h2>
         <p>
-          <strong>{orgao.razao_social}</strong> — {orgao.cidade}/{orgao.uf} ({orgao.tipo_ente})
+          <strong>{orgao.razao_social}</strong> — {[orgao.cidade, orgao.uf].filter(Boolean).join("/") || "—"} ({orgao.tipo_ente})
         </p>
 
         {carregandoRascunho && (

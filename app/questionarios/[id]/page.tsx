@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Formulario from "@/app/components/questionario/Formulario";
 import Anexos, { type AnexoUi } from "@/app/components/questionario/Anexos";
+import CompletarCadastro, { type CartaoCadastroUi } from "@/app/components/questionario/CompletarCadastro";
 import {
   diferencas, pendencias, QUESTIONARIOS, ROTULO_SITUACAO, rotuloDoCaminho, textoDoValor,
   type Respostas, type SituacaoQuestionario, type TipoQuestionario, type Valor,
@@ -24,6 +25,7 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
   const [q, setQ] = useState<Q | null>(null);
   const [corr, setCorr] = useState<Correcao[]>([]);
   const [anexos, setAnexos] = useState<AnexoUi[]>([]);
+  const [cadastro, setCadastro] = useState<CartaoCadastroUi | null>(null);
   const [edicao, setEdicao] = useState<Respostas | null>(null);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -34,7 +36,7 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
     const r = await fetch(`/api/questionarios/${params.id}`, { cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { setErro(d.erro || "Falha ao carregar."); return; }
-    setQ(d.questionario); setCorr(d.correcoes || []); setAnexos(d.anexos || []); setEdicao(d.questionario.revisao ? { ...d.questionario.revisao } : null); setMotivo("");
+    setQ(d.questionario); setCorr(d.correcoes || []); setAnexos(d.anexos || []); setCadastro(d.cadastro || null); setEdicao(d.questionario.revisao ? { ...d.questionario.revisao } : null); setMotivo("");
   }, [params.id]);
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -119,6 +121,10 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
           </div>
         )}
       </div>
+
+      {cadastro && (
+        <CompletarCadastro orgaoId={q.orgao_id} questionarioId={q.id} cartao={cadastro} onFeito={async (m) => { setErro(null); setOk(m); await carregar(); }} />
+      )}
 
       {/* Pendências (não bloqueiam) */}
       {pend.length > 0 && q.situacao !== "enviado" && (

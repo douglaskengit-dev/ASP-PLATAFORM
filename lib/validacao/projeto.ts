@@ -45,6 +45,10 @@ export interface ContatoRef {
   nome_completo: string;
 }
 
+/** Projeto novo com cliente em pré-cadastro. */
+export const MSG_PRE_CADASTRO_PROJETO =
+  "O cliente está em pré-cadastro: complete o CNPJ, a cidade e a UF no cadastro do cliente (Clientes) antes de abrir o projeto.";
+
 export interface ContextoProjeto {
   /** AAAA-MM-DD no fuso de Brasília. */
   hoje: string;
@@ -54,6 +58,8 @@ export interface ContextoProjeto {
   iniciaisCriador?: string;
   /** false = cliente não existe ou está na lixeira. undefined = não checado. */
   clienteValido?: boolean;
+  /** Cliente em pré-cadastro (sem CNPJ, cidade ou UF): não abre projeto novo. */
+  clientePreCadastro?: boolean;
   /** Candidatos a código repetido (qualquer cliente, inclusive lixeira). */
   projetosCodigo?: ProjetoRef[];
   /** Projetos ativos do mesmo cliente (pedido/endereço repetidos). */
@@ -102,6 +108,7 @@ export function validarProjeto(d: DadosProjeto, ctx: ContextoProjeto): Resultado
   // Cliente
   if (!d.clienteId) addErro(r, "clienteId", "Escolha o cliente (ou cadastre um em “+ Cadastrar”).");
   else if (ctx.clienteValido === false) addErro(r, "clienteId", "Cliente não encontrado ou na lixeira — escolha um cliente cadastrado.");
+  else if (ctx.clientePreCadastro && !ctx.excluirId) addErro(r, "clienteId", MSG_PRE_CADASTRO_PROJETO);
 
   // Data de abertura
   const data = (d.dataAbertura || "").trim();

@@ -9,7 +9,7 @@ import Link from "next/link";
 import { OrgaoComAcoes } from "@/lib/orgaos/types";
 import { mascaraCnpj } from "@/lib/mascaras";
 import FormularioOrgao from "./FormularioOrgao";
-import { ROTULO_STATUS_RECORRENCIA, type ProximoServico } from "@/lib/validacao";
+import { cidadeUf, faltasDoCadastro, ROTULO_STATUS_RECORRENCIA, type ProximoServico } from "@/lib/validacao";
 
 /** Chip do status do próximo serviço do cliente recorrente. */
 const CHIP_RECORRENCIA: Record<string, string> = {
@@ -177,7 +177,7 @@ export default function OrgaosConteudo() {
             <div key={c.id} className="item" style={{ justifyContent: "space-between" }}>
               <div>
                 <strong>{c.razao_social}</strong>
-                <span className="detalhe">CNPJ: {mascaraCnpj(c.cnpj)} · {c.cidade}/{c.uf}</span>
+                <span className="detalhe">CNPJ: {c.cnpj ? mascaraCnpj(c.cnpj) : "—"} · {cidadeUf(c)}</span>
               </div>
               <span style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                 <button className="btn-dl btn-sec" onClick={() => restaurarCliente(c.id)}>↩ Restaurar</button>
@@ -189,10 +189,11 @@ export default function OrgaosConteudo() {
             <div key={c.id} style={{ position: "relative" }}>
               <Link href={`/orgaos/${c.id}`} className="item-analise" style={{ display: "block", textDecoration: "none", color: "inherit", cursor: "pointer" }}>
                 <div className="item-analise-cabecalho">
-                  <span className="etapa-badge">{c.razao_social} — {c.cidade}/{c.uf}</span>
+                  <span className="etapa-badge">{c.razao_social} — {cidadeUf(c)}</span>
+                  {(c as any).pre_cadastro && <span className="chip-pendente" style={{ marginLeft: 8, padding: "2px 8px", borderRadius: 999, fontSize: 12, fontWeight: 700 }} title={`Falta: ${faltasDoCadastro(c as any).join(", ")}`}>Pré-cadastro</span>}
                 </div>
                 <p className="item-analise-resumo" style={{ paddingRight: podeExcluir ? 28 : 0 }}>
-                  CNPJ: {mascaraCnpj(c.cnpj)} — Cadastrado em {new Date(c.created_at).toLocaleString("pt-BR")}
+                  CNPJ: {c.cnpj ? mascaraCnpj(c.cnpj) : "—"} — Cadastrado em {new Date(c.created_at).toLocaleString("pt-BR")}
                 </p>
                 {(c as any).recorrente && (() => {
                   const p = (c as any).proximo_servico as ProximoServico | null;
