@@ -9,6 +9,8 @@ import Modal from "@/app/components/Modal";
 import Propostas from "./Propostas";
 import CampoTitulo from "./CampoTitulo";
 import FecharGanho from "./FecharGanho";
+import RegrasStatus, { podeSeguir, situacaoDaOp } from "./RegrasStatus";
+import { conferirMudanca, erroDasRegras } from "@/lib/processos/regras-status";
 import Termometro from "./Termometro";
 import {
   historicoTemperatura, infoTemperatura, MOTIVOS_PERDA, probabilidadePropria, rotuloEscolhaTemperatura, rotuloPct, TAM_OBS_TEMPERATURA, ORIGENS, rotuloMotivoPerda, rotuloOrigem, situacaoProximaAcao, temperaturaAutomatica, temperaturaDe,
@@ -31,8 +33,8 @@ async function enviar(url: string, metodo: string, corpo?: unknown): Promise<str
   return (await r.json().catch(() => ({}))).erro || `Erro ${r.status}`;
 }
 
-export default function OportunidadeModal({ op, etapas, orgaos, usuarios, procedimentos, hoje, onFechar, onMudou }: {
-  op: Oportunidade; etapas: EtapaFluxo[]; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; hoje: string;
+export default function OportunidadeModal({ op, etapas, orgaos, usuarios, procedimentos, hoje, perfil = "", onFechar, onMudou }: {
+  op: Oportunidade; etapas: EtapaFluxo[]; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; hoje: string; perfil?: string;
   onFechar: () => void; onMudou: () => Promise<void> | void;
 }) {
   const [erro, setErro] = useState("");
@@ -65,7 +67,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
         )}
         {erro && <p className={s.erro} role="alert">{erro}</p>}
 
-        <Situacao op={op} etapas={etapas} hoje={hoje} ocupado={ocupado} acao={acao} onFecharGanho={(d) => setGanho({ data: d })} />
+        <Situacao op={op} etapas={etapas} hoje={hoje} perfil={perfil} ocupado={ocupado} acao={acao} onFecharGanho={(d) => setGanho({ data: d })} />
         <ProximaAcao op={op} hoje={hoje} ocupado={ocupado} acao={acao} />
         <Atividades op={op} hoje={hoje} />
         {/* key: ao ganhar/perder, a versão atual muda de situação no servidor. */}
@@ -73,7 +75,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
         <Dados op={op} orgaos={orgaos} usuarios={usuarios} procedimentos={procedimentos} ocupado={ocupado} acao={acao} />
         <Historico op={op} etapas={etapas} usuarios={usuarios} />
         {ganho && (
-          <FecharGanho op={op} procedimentos={procedimentos} hoje={hoje} dataInicial={ganho.data}
+          <FecharGanho op={op} procedimentos={procedimentos} hoje={hoje} dataInicial={ganho.data} perfil={perfil}
             onFechar={() => setGanho(null)}
             onConcluido={async () => { setGanho(null); await onMudou(); }} />
         )}
@@ -148,16 +150,32 @@ function LigarProjeto({ op, ocupado, acao }: { op: Oportunidade; ocupado: boolea
   );
 }
 
-function Situacao({ op, etapas, hoje, ocupado, acao, onFecharGanho }: {
-  op: Oportunidade; etapas: EtapaFluxo[]; hoje: string; ocupado: boolean; acao: Acao; onFecharGanho: (data?: string) => void;
+function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
+  op: Oportunidade; etapas: EtapaFluxo[]; hoje: string; perfil: string; ocupado: boolean; acao: Acao; onFecharGanho: (data?: string) => void;
 }) {
   const [modo, setModo] = useState<"" | "ganha" | "perdida">("");
   const [etapa, setEtapa] = useState(op.etapa);
   const [data, setData] = useState(hoje);
   const [motivo, setMotivo] = useState("");
   const [detalhe, setDetalhe] = useState("");
-  useEffect(() => { setEtapa(op.etapa); setModo(""); }, [op.etapa, op.resultado]);
+  const [justificativa, setJustificativa] = useState("");
+  useEffect(() => { setEtapa(op.etapa); setModo(""); setJustificativa(""); }, [op.etapa, op.resultado]);
   const fechada = op.resultado !== "aberta";
+  // Regras de status (lib/processos/regras-status.ts); o servidor confere de novo.
+  const sit = situacaoDaOp(op);
+  const regrasEtapa = !fechada && etapa !== op.etapa ? conferirMudanca(sit, { etapa }) : [];
+  const regrasModo = modo ? conferirMudanca(sit, { resultado: modo }) : [];
+  const regrasReabrir = fechada ? conferirMudanca(sit, { resultado: "aberta" }) : [];
+  // Só o bloqueio por perfil desabilita o botão; a justificativa é pedida no clique.
+  const erroReabrir = regrasReabrir.length ? erroDasRegras(regrasReabrir, perfil, "justificativa ok") : null;
+  function reabrir() {
+    let just = "";
+    if (regrasReabrir.length) {
+      just = window.prompt(`${regrasReabrir.map((r) => r.texto).join("\n")}\n\nJustificativa para liberar (fica no histórico):`) || "";
+      if (!just.trim()) return;
+    }
+    acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: "aberta", justificativa: just }));
+  }
 
   return (
     <section className={s.bloco}>
@@ -190,8 +208,7 @@ function Situacao({ op, etapas, hoje, ocupado, acao, onFecharGanho }: {
               <LigarProjeto op={op} ocupado={ocupado} acao={acao} />
             </>
           ))}
-          <button type="button" className="btn-doc" disabled={ocupado}
-            onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: "aberta" }))}>
+          <button type="button" className="btn-doc" disabled={ocupado || !!erroReabrir} title={erroReabrir || undefined} onClick={reabrir}>
             Reabrir
           </button>
         </div>
@@ -208,11 +225,12 @@ function Situacao({ op, etapas, hoje, ocupado, acao, onFecharGanho }: {
               <span>Data</span>
               <input type="date" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
             </label>
-            <button type="button" className="btn-azul" disabled={ocupado || etapa === op.etapa || !data}
-              onClick={() => acao(() => enviar(`/api/processos/${op.id}/etapa`, "POST", { etapa, dataAutenticacao: data }))}>
+            <button type="button" className="btn-azul" disabled={ocupado || etapa === op.etapa || !data || !podeSeguir(regrasEtapa, perfil, justificativa)}
+              onClick={() => acao(() => enviar(`/api/processos/${op.id}/etapa`, "POST", { etapa, dataAutenticacao: data, justificativa }))}>
               Mover
             </button>
           </div>
+          {!modo && <RegrasStatus regras={regrasEtapa} perfil={perfil} justificativa={justificativa} onJustificativa={setJustificativa} />}
           <div className={s.linhaForm}>
             <button type="button" className={`btn-doc ${s.botaoGanha}`} aria-pressed={modo === "ganha"} onClick={() => setModo(modo === "ganha" ? "" : "ganha")}>✓ Ganha</button>
             <button type="button" className={`btn-doc ${s.botaoPerdida}`} aria-pressed={modo === "perdida"} onClick={() => setModo(modo === "perdida" ? "" : "perdida")}>✕ Perdida</button>
@@ -234,6 +252,7 @@ function Situacao({ op, etapas, hoje, ocupado, acao, onFecharGanho }: {
                   </label>
                 )}
               </div>
+              {modo === "ganha" && <RegrasStatus regras={regrasModo} perfil={perfil} justificativa={justificativa} onJustificativa={setJustificativa} />}
               {modo === "perdida" && (
                 <label className={s.campo}>
                   <span>Detalhe {motivo === "outro" ? "*" : "(opcional)"}</span>
@@ -246,15 +265,15 @@ function Situacao({ op, etapas, hoje, ocupado, acao, onFecharGanho }: {
                     <button type="button" className="btn-azul" disabled={ocupado || !data} onClick={() => onFecharGanho(data)}>
                       Fechar ganho: projeto e datas da Operação
                     </button>
-                    <button type="button" className="btn-doc" disabled={ocupado}
+                    <button type="button" className="btn-doc" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa)}
                       title="Marca como ganha sem criar o projeto agora (dá para abrir depois pela ficha)"
-                      onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data }))}>
+                      onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, justificativa }))}>
                       Só marcar como ganha
                     </button>
                   </>
                 ) : (
-                  <button type="button" className="btn-azul" disabled={ocupado}
-                    onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, motivo, detalhe }))}>
+                  <button type="button" className="btn-azul" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa)}
+                    onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, motivo, detalhe, justificativa }))}>
                     Confirmar {modo === "ganha" ? "ganho" : "perda"}
                   </button>
                 )}
@@ -568,6 +587,7 @@ function Historico({ op, etapas, usuarios }: { op: Oportunidade; etapas: EtapaFl
               ? <>{h.resultado === "ganha" ? "Marcada como ganha" : h.resultado === "perdida" ? `Marcada como perdida${h.motivo ? ` (${rotuloMotivoPerda(h.motivo)})` : ""}` : "Reaberta"}</>
               : <>Etapa: {etapas[h.etapa ?? -1]?.nome || h.nome || "—"}{h.etapa_antiga != null && h.nome ? <span className="detalhe"> (antes: {h.nome})</span> : null}</>}
             {quem(h.alterado_por) ? <span className="detalhe"> · {quem(h.alterado_por)}</span> : null}
+            {h.justificativa ? <span className="detalhe"> — justificativa: “{h.justificativa}”</span> : null}
           </li>
         ))}
         <li><span className="detalhe">{dataBr(op.data.slice(0, 10))}</span> Aberta{op.criado_por ? <span className="detalhe"> · {op.criado_por.nome}</span> : null}</li>

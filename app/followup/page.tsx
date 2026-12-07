@@ -21,6 +21,8 @@ import { dataCurta, iniciais, moeda, type Oportunidade, type Orgao, type Procedi
 import { infoTemperatura, MOTIVOS_PERDA, ORIGENS, PERFIS_CRM, rotuloPct, situacaoProximaAcao, temperaturaDe, valorPonderado } from "@/lib/validacao/crm";
 import { hojeBrasil, somarDias } from "@/lib/validacao";
 import type { EtapaFluxo } from "@/lib/processos/etapas";
+import RegrasStatus, { podeSeguir, situacaoDaOp } from "@/app/components/crm/RegrasStatus";
+import { conferirMudanca } from "@/lib/processos/regras-status";
 import s from "@/app/components/crm/crm.module.css";
 import QuadroProjetos from "./projetos";
 
@@ -40,6 +42,7 @@ function FollowupConteudo() {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [procedimentos, setProcedimentos] = useState<Procedimento[]>([]);
   const [eu, setEu] = useState("");
+  const [perfil, setPerfil] = useState("");
   const [hoje, setHoje] = useState(hojeBrasil());
   const [migrado, setMigrado] = useState(true);
   const [carregando, setCarregando] = useState(true);
@@ -72,6 +75,7 @@ function FollowupConteudo() {
       setOps(dp.processos || []);
       setEtapas(dp.etapas || []);
       setEu(dp.eu || "");
+      setPerfil(dp.perfil || "");
       if (dp.hoje) setHoje(dp.hoje);
       setMigrado(dp.migrado !== false);
       setOrgaos((await rg.json().catch(() => ({}))).orgaos || []);
@@ -323,7 +327,7 @@ function FollowupConteudo() {
       )}
 
       {opAberta && (
-        <OportunidadeModal op={opAberta} etapas={etapas} orgaos={orgaos} usuarios={usuarios} procedimentos={procedimentos} hoje={hoje}
+        <OportunidadeModal op={opAberta} etapas={etapas} orgaos={orgaos} usuarios={usuarios} procedimentos={procedimentos} hoje={hoje} perfil={perfil}
           onFechar={fecharFicha} onMudou={carregar} />
       )}
       {nova && (
@@ -335,7 +339,7 @@ function FollowupConteudo() {
       )}
       </>)}
       {movimento && (
-        <ConfirmarMovimento m={movimento} etapas={etapas} hoje={hoje} onFechar={() => setMovimento(null)}
+        <ConfirmarMovimento m={movimento} etapas={etapas} hoje={hoje} perfil={perfil} onFechar={() => setMovimento(null)}
           onFeito={async () => {
             const ganha = movimento.destino.resultado === "ganha" ? movimento.op.id : null;
             setMovimento(null); await carregar();
@@ -347,7 +351,7 @@ function FollowupConteudo() {
 }
 
 /** Data (e motivo, se perdida) ao soltar o card numa coluna. */
-function ConfirmarMovimento({ m, etapas, hoje, onFechar, onFeito }: { m: Movimento; etapas: EtapaFluxo[]; hoje: string; onFechar: () => void; onFeito: () => void }) {
+function ConfirmarMovimento({ m, etapas, hoje, perfil, onFechar, onFeito }: { m: Movimento; etapas: EtapaFluxo[]; hoje: string; perfil: string; onFechar: () => void; onFeito: () => void }) {
   const [data, setData] = useState(hoje);
   const [motivo, setMotivo] = useState("");
   const [detalhe, setDetalhe] = useState("");
@@ -355,13 +359,16 @@ function ConfirmarMovimento({ m, etapas, hoje, onFechar, onFeito }: { m: Movimen
   const [salvando, setSalvando] = useState(false);
   const d = m.destino;
   const reabre = d.etapa != null && m.op.resultado !== "aberta";
+  // Regras de status (lib/processos/regras-status.ts); o servidor confere de novo.
+  const [justificativa, setJustificativa] = useState("");
+  const regras = conferirMudanca(situacaoDaOp(m.op), d.etapa != null ? { etapa: d.etapa } : { resultado: d.resultado! });
 
   async function confirmar() {
     setSalvando(true); setErro("");
     try {
       const r = d.etapa != null
-        ? await fetch(`/api/processos/${m.op.id}/etapa`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: d.etapa, dataAutenticacao: data }) })
-        : await fetch(`/api/processos/${m.op.id}/resultado`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resultado: d.resultado, data, motivo, detalhe }) });
+        ? await fetch(`/api/processos/${m.op.id}/etapa`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ etapa: d.etapa, dataAutenticacao: data, justificativa }) })
+        : await fetch(`/api/processos/${m.op.id}/resultado`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ resultado: d.resultado, data, motivo, detalhe, justificativa }) });
       if (!r.ok) { setErro((await r.json().catch(() => ({}))).erro || "Não foi possível mover."); return; }
       onFeito();
     } finally { setSalvando(false); }
@@ -391,10 +398,11 @@ function ConfirmarMovimento({ m, etapas, hoje, onFechar, onFeito }: { m: Movimen
             </label>
           </>
         )}
+        <RegrasStatus regras={regras} perfil={perfil} justificativa={justificativa} onJustificativa={setJustificativa} />
         {d.resultado === "ganha" && <p className="detalhe" style={{ margin: 0 }}>Depois do ganho, abra o projeto em Projetos para seguir com as OSs.</p>}
         {erro && <p className={s.erro} role="alert">{erro}</p>}
         <div className={s.linhaForm}>
-          <button type="button" className="btn-azul" disabled={salvando || !data} onClick={confirmar}>{salvando ? "Salvando..." : "Confirmar"}</button>
+          <button type="button" className="btn-azul" disabled={salvando || !data || !podeSeguir(regras, perfil, justificativa)} onClick={confirmar}>{salvando ? "Salvando..." : "Confirmar"}</button>
           <button type="button" className="btn-doc" onClick={onFechar}>Cancelar</button>
         </div>
       </div>

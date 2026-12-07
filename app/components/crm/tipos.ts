@@ -9,6 +9,8 @@ export interface EventoHistorico {
   /** Evento "temperatura": a escolha e a observação. */
   temperatura?: string | null; probabilidade?: number | null; observacao?: string | null;
   etapa_antiga?: number;
+  /** Regra de status liberada com justificativa (lib/processos/regras-status.ts). */
+  justificativa?: string;
 }
 
 export interface Oportunidade {

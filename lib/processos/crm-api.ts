@@ -117,3 +117,13 @@ export function processoParaApi(p: any, ehAdmin: boolean) {
       : null,
   };
 }
+
+/** Situação da versão mais nova da proposta da oportunidade (nula sem
+ *  proposta ou sem a tabela/permissão). Usada nas regras de status. */
+export async function situacaoPropostaAtual(supabase: any, processoId: string): Promise<string | null> {
+  try {
+    const { data } = await supabase.from("gp_processo_propostas").select("*")
+      .eq("processo_id", processoId).order("versao", { ascending: false }).limit(1).maybeSingle();
+    return data ? data.situacao || "enviada" : null;
+  } catch { return null; }
+}
