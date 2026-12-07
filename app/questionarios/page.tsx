@@ -86,18 +86,19 @@ export default function QuestionariosPage() {
 
       <form className="card" onSubmit={criar}>
         <h2 style={{ marginTop: 0 }}>Novo questionário</h2>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "end" }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            <span className="detalhe" style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-              Cliente
-              <button type="button" style={{ background: "none", border: 0, padding: 0, color: "var(--primaria)", cursor: "pointer", fontSize: 13 }}
-                onClick={() => setPreCadastro((v) => !v)}>{preCadastro ? "Fechar" : "+ Possível cliente"}</button>
-            </span>
-            <select value={novo.orgaoId} required onChange={(e) => { setAvisoPre([]); setNovo((n) => ({ ...n, orgaoId: e.target.value })); }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12, alignItems: "start" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <label htmlFor="q-cliente" className="detalhe">Cliente</label>
+            <select id="q-cliente" value={novo.orgaoId} required onChange={(e) => { setAvisoPre([]); setNovo((n) => ({ ...n, orgaoId: e.target.value })); }}>
               <option value="">— escolha —</option>
               {orgaos.map((o) => <option key={o.id} value={o.id}>{o.razao_social}{o.cidade ? ` (${o.cidade}${o.uf ? `/${o.uf}` : ""})` : ""}{o.pre_cadastro ? " · pré-cadastro" : ""}</option>)}
             </select>
-          </label>
+            <button type="button" className="btn-doc" aria-expanded={preCadastro}
+              style={{ marginTop: 4, fontWeight: 600 }}
+              onClick={() => setPreCadastro((v) => !v)}>
+              {preCadastro ? "Fechar o cadastro rápido" : "Cliente novo? Cadastrar possível cliente"}
+            </button>
+          </div>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span className="detalhe">Tipo de serviço</span>
             <select value={novo.tipo} required onChange={(e) => setNovo((n) => ({ ...n, tipo: e.target.value }))}>
@@ -114,7 +115,7 @@ export default function QuestionariosPage() {
               </select>
             </label>
           )}
-          <button type="submit" className="btn-azul" disabled={criando}>{criando ? "Criando…" : "Criar e gerar link"}</button>
+          <button type="submit" className="btn-azul" disabled={criando} style={{ alignSelf: "end" }}>{criando ? "Criando…" : "Criar e gerar link"}</button>
         </div>
         {preCadastro && (
           <PreCadastroCliente

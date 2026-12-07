@@ -15,8 +15,8 @@ import s from "./dashboard.module.css";
 /** KPIs que aparecem de início (o resto fica na lista "Personalizar"). */
 export const KPIS_PADRAO: Record<PainelId, ChaveDef[]> = {
   operacoes: ["osAndamento", "leadTime", "aguardandoAprovacao", "encerramento"],
-  gerencia: ["gConcluidas", "gPrazoTotal", "gCarteira", "gRetrabalho"],
-  comercial: ["cPipeline", "cPrevisao", "cTaxaGanho", "cFollowups"],
+  gerencia: ["gConcluidas", "gPrazoTotal", "gCarteira", "gRetrabalho", "gAprovacao", "gMargens", "gAceite"],
+  comercial: ["cPipeline", "cPrevisao", "cTaxaGanho", "cFollowups", "cQuestionarios", "cPropostasCalc", "cPreCadastro"],
 };
 
 type Tipo = "kpi" | "secao";
