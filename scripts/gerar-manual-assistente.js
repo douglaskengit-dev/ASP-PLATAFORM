@@ -11,9 +11,12 @@ const path = require("path");
 const mammoth = require("mammoth");
 
 const DESTINO = path.join(__dirname, "..", "lib", "assistente", "manual.ts");
-/** Acima disso o manual já não cabe bem no contexto da IA (o Cloudflare manda
- *  só os trechos ligados à pergunta; a Anthropic manda tudo). */
-const LIMITE_AVISO = 60000;
+/** Aviso de tamanho. A Anthropic recebe o manual inteiro no system, mas em
+ *  cache (lib/assistente/claude.ts: cache_control), então o custo e a demora
+ *  por pergunta crescem pouco; o Cloudflare recebe só até 9.000 caracteres
+ *  dos trechos ligados à pergunta (manual-busca.ts). ~80 mil caracteres
+ *  (~22 mil tokens) ainda é folgado; acima disso, vale enxugar o manual. */
+const LIMITE_AVISO = 80000;
 
 /** HTML simples do mammoth → Markdown que a busca do robô entende
  *  (seções "## " e "### ", listas "- ", negrito). */
