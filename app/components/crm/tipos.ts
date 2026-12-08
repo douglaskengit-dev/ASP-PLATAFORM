@@ -39,6 +39,8 @@ export interface Oportunidade {
   proposta_situacao: string | null;
   proxima_acao: string | null;
   proxima_acao_em: string | null;
+  /** "Entrar em contato a cada N dias" (nulo = sem frequência). */
+  contato_a_cada_dias?: number | null;
   procedimento_id: string | null;
   /** Projeto aberto a partir da oportunidade ganha. */
   projeto_id: string | null;

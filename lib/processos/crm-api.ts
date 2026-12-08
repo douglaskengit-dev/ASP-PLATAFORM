@@ -108,6 +108,8 @@ export function processoParaApi(p: any, ehAdmin: boolean) {
     proposta_situacao: null as string | null,
     proxima_acao: p.proxima_acao || null,
     proxima_acao_em: p.proxima_acao_em || null,
+    /** "Entrar em contato a cada N dias" (relatório diário do Comercial). */
+    contato_a_cada_dias: p.contato_a_cada_dias == null ? null : Number(p.contato_a_cada_dias),
     procedimento_id: p.procedimento_id || null,
     projeto_id: p.projeto_id || null,
     projeto: null as { id: string; codigo: string | null } | null,

@@ -59,6 +59,19 @@ export function lerValorMonetario(v: unknown): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
 }
 
+/** "Entrar em contato a cada N dias" (oportunidade e cliente). */
+export const CONTATO_MIN_DIAS = 1;
+export const CONTATO_MAX_DIAS = 365;
+/** Frequência de contato: vazio = sem frequência (null); senão inteiro 1..365. */
+export function validarFrequenciaContato(v: unknown): { valor: number | null } | { erro: string } {
+  if (v === null || v === undefined || (typeof v === "string" && !v.trim())) return { valor: null };
+  const n = typeof v === "number" ? v : Number(String(v).trim());
+  if (!Number.isInteger(n) || n < CONTATO_MIN_DIAS || n > CONTATO_MAX_DIAS) {
+    return { erro: `A frequência de contato deve ser um número inteiro de dias entre ${CONTATO_MIN_DIAS} e ${CONTATO_MAX_DIAS}.` };
+  }
+  return { valor: n };
+}
+
 /** Valida e normaliza os campos enviados (só os presentes). Devolve as
  *  colunas do banco ou o primeiro erro. */
 export function validarOportunidade(b: Record<string, unknown>, hoje: string): { colunas: Record<string, unknown> } | { erro: string } {
@@ -117,6 +130,11 @@ export function validarOportunidade(b: Record<string, unknown>, hoje: string): {
     if (d && d < hoje) return { erro: "A próxima ação não pode ter data no passado." };
     c.proxima_acao = a || null;
     c.proxima_acao_em = d || null;
+  }
+  if (tem("contatoACadaDias")) {
+    const f = validarFrequenciaContato(b.contatoACadaDias);
+    if ("erro" in f) return f;
+    c.contato_a_cada_dias = f.valor;
   }
   return { colunas: c };
 }
