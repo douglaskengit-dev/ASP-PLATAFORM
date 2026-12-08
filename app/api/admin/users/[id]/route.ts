@@ -61,15 +61,26 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const { nomeCompleto, perfil, ativo, funcao, senha, versao, registroProfissional } = body;
   if (registroProfissional !== undefined) {
+    // Cargo e registro vai sozinho (a tela salva cada campo separado); junto
+    // com outros campos, os demais seriam ignorados sem aviso.
+    if ([nomeCompleto, perfil, ativo, funcao, senha].some((v) => v !== undefined)) {
+      return NextResponse.json({ erro: "Cargo e registro é salvo separado dos outros campos." }, { status: 400 });
+    }
     if (registroProfissional !== null && typeof registroProfissional !== "string") return erroCampo("Cargo e registro: valor inválido.", "registroProfissional", 400);
     const valor = normalizarEspacos(registroProfissional || "");
     if (valor.length > 160) return erroCampo("Cargo e registro: use no máximo 160 caracteres.", "registroProfissional", 400);
-    const { error } = await getSupabaseAdmin().from("gp_profiles").update({ registro_profissional: valor || null }).eq("id", params.id);
+    // Texto livre: grava sem conferir a versão (o último a salvar vale), mas
+    // devolve a linha com o updated_at novo — o trigger o renova, e sem isso a
+    // próxima alteração da mesma linha (Área, Função…) dava conflito falso.
+    const { data, error } = await getSupabaseAdmin().from("gp_profiles")
+      .update({ registro_profissional: valor || null }).eq("id", params.id)
+      .select(CAMPOS_USUARIO).maybeSingle();
     if (error) {
       console.error("[admin/users] registro:", error.message);
       return erroCampo("Não foi possível salvar. Confira se a migração 20261113100000_asp_registro_profissional.sql já rodou.", "registroProfissional", 500);
     }
-    return NextResponse.json({ ok: true, usuario: { registro_profissional: valor || null } });
+    if (!data) return NextResponse.json({ erro: "Usuário não encontrado (excluído por outro administrador?). Recarregue a página." }, { status: 404 });
+    return NextResponse.json({ ok: true, usuario: { ...(data as object), registro_profissional: valor || null } });
   }
   if (nomeCompleto !== undefined && nomeCompleto !== null && typeof nomeCompleto !== "string") return erroCampo("Nome completo: valor inválido.", "nomeCompleto", 400);
   if (perfil !== undefined && typeof perfil !== "string") return erroCampo("Área / Acesso: valor inválido.", "perfil", 400);
@@ -228,7 +239,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   }
 
   // Quem foi excluído também sai das equipes futuras (sem avisar o próprio).
-  const agendamentos = await removerDasEquipesFuturas({ usuario: alvo, autorId: check.profile.id }).catch(() => null);
+  const agendamentos = await removerDasEquipesFuturas({ usuario: alvo, autorId: check.profile.id, motivo: "excluido" }).catch(() => null);
 
   return NextResponse.json({ ok: true, ...(agendamentos ? { agendamentos } : {}) });
 }
