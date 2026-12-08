@@ -1,0 +1,355 @@
+/** Monta o documento da proposta (DocumentoProposta) a partir da proposta
+ *  salva, do cálculo, da biblioteca de textos e dos dados do Comercial.
+ *  Puro (sem banco): testável em scripts/testar-proposta-envio.js. */
+import { formatarMoeda } from "@/lib/extenso";
+import { QUESTIONARIOS, colunaVisivel, type Coluna, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
+import type { ItemCalculado, ResultadoCalculo } from "../calculo";
+import type { Assinante, Bloco, DadosDocumento, DocumentoProposta, Elemento, GrupoCheck, Secao, SecaoBloco } from "./tipos";
+
+export interface QuestionarioMontagem { id: string; tipo: TipoQuestionario; respostas: Respostas }
+
+export interface EntradaMontagem {
+  titulo: string;
+  cliente: string;
+  local: string | null;
+  /** AAAA-MM-DD: data do envio ou de hoje. */
+  data: string;
+  numero: number | null;
+  numeroAno: number | null;
+  numeroRevisao: number;
+  sigla: string;
+  validadeDias: number;
+  condicoes: string | null;
+  rascunho: boolean;
+  questionarios: QuestionarioMontagem[];
+  resultado: ResultadoCalculo;
+  blocos: Bloco[];
+  dados: DadosDocumento;
+  diretor: Assinante;
+  /** Quem gera (nome e cargo do perfil, telefones dos dados). */
+  assinante: Assinante;
+}
+
+const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+export const R$ = (n: number) => `R$ ${formatarMoeda(n)}`;
+const lista = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const linhasDe = (r: Respostas): Record<string, string>[] =>
+  (Array.isArray(r.equipamentos) ? r.equipamentos : []).filter((l): l is Record<string, string> => !!l && typeof l === "object" && !Array.isArray(l));
+const limpo = (s: string | undefined | null) => (typeof s === "string" ? s.trim() : "");
+
+/** "84/MG/26", "84/MG/26 Rev1" (a 1ª revisão é a Rev1, como nos documentos da ASP). */
+export function numeroDaProposta(numero: number | null, ano: number | null, sigla: string, revisao: number): string {
+  if (!numero || !ano) return "";
+  return `${String(numero).padStart(2, "0")}/${sigla}/${String(ano).slice(-2)}${revisao > 1 ? ` Rev${revisao - 1}` : ""}`;
+}
+
+/** Itens que vão para o cliente (sem removidos e sem mobilização/integração zeradas). */
+export function itensDoCliente(r: ResultadoCalculo) {
+  const vis = r.itens.filter((i) => !i.removido && !(i.tipo !== "servico" && i.preco <= 0));
+  return { principais: vis.filter((i) => !i.opcional), opcionais: vis.filter((i) => i.opcional) };
+}
+
+/** Módulos (serviços) da proposta: escolhem os textos da biblioteca. */
+export function modulosDaProposta(qs: QuestionarioMontagem[], itens: ItemCalculado[]): Set<string> {
+  const m = new Set<string>(["geral"]);
+  const porQ = new Map(qs.map((q) => [q.id, q]));
+  for (const i of itens) {
+    if (i.removido || i.tipo !== "servico" || !i.questionarioId) continue;
+    const q = porQ.get(i.questionarioId);
+    if (!q) continue;
+    const s = lista(q.respostas.servicos);
+    const add = (...x: string[]) => x.forEach((k) => m.add(k));
+    switch (q.tipo) {
+      case "agua":
+        if (i.servico === "inspecao") {
+          add("vro", "vro_inspecao", "insp_tanque");
+          if (s.includes("batimetria")) add("batimetria");
+        }
+        if (i.servico === "limpeza") add("vro", "vro_limpeza", "limpeza_tanque");
+        if (i.servico === "ut_fundo") add("ut_fundo");
+        if ((i.servico === "inspecao" || i.servico === "limpeza") && q.respostas.consumo_humano === "sim") add("sanitizacao");
+        break;
+      case "produto":
+        if (i.servico === "inspecao") {
+          if (s.includes("inspecao_visual")) add("insp_produto");
+          if (s.includes("ut_fundo")) add("ut_fundo");
+        }
+        if (i.servico === "limpeza_costado") add("costado");
+        break;
+      case "costado": add("costado"); break;
+      case "torre":
+        add("vro", "torre");
+        if (i.servico === "visual_batimetria") add("vro_inspecao", "batimetria");
+        if (i.servico === "limpeza") add("vro_limpeza", "limpeza_torre");
+        break;
+      case "dutos": add("duto"); break;
+      case "pig":
+        add("pig");
+        if (i.servico === "pig_limpeza") add("pig_limpeza");
+        if (i.servico === "pig_inspecao" || i.servico === "pig_dummy") add("pig_inspecao");
+        break;
+    }
+  }
+  return m;
+}
+
+/** Serviços por questionário, em texto: "Inspeção Visual, Batimetria e Limpeza em Tanque de Água Potável". */
+export function servicosEmTexto(qs: QuestionarioMontagem[], itens: ItemCalculado[]): { texto: string; vro: boolean } {
+  const grupos: string[] = [];
+  let vro = false;
+  for (const q of qs) {
+    const serv = new Set(itens.filter((i) => !i.removido && i.tipo === "servico" && i.questionarioId === q.id).map((i) => i.servico || ""));
+    if (!serv.size) continue;
+    const s = lista(q.respostas.servicos);
+    const nomes: string[] = [];
+    let objeto = "";
+    switch (q.tipo) {
+      case "agua":
+        if (serv.has("inspecao")) { nomes.push("Inspeção Visual"); if (s.includes("batimetria")) nomes.push("Batimetria"); vro = true; }
+        if (serv.has("limpeza")) { nomes.push("Limpeza"); vro = true; }
+        if (serv.has("ut_fundo")) nomes.push("Inspeção Ultrassônica de Fundo");
+        objeto = q.respostas.consumo_humano === "sim" ? "Tanque de Água Potável" : "Tanque de Água";
+        break;
+      case "produto":
+        if (serv.has("inspecao")) nomes.push(s.includes("inspecao_visual") && s.includes("ut_fundo") ? "Inspeção Visual e Ultrassônica de Fundo" : s.includes("ut_fundo") ? "Inspeção Ultrassônica de Fundo" : "Inspeção Visual");
+        if (serv.has("limpeza_costado")) nomes.push("Limpeza Externa de Costado");
+        objeto = "Tanque";
+        break;
+      case "costado": nomes.push("Limpeza Externa de Costado"); objeto = "Tanque"; break;
+      case "torre":
+        if (serv.has("visual_batimetria")) nomes.push("Inspeção Visual", "Batimetria");
+        if (serv.has("limpeza")) nomes.push("Limpeza");
+        objeto = "Torre de Resfriamento"; vro = true;
+        break;
+      case "dutos": nomes.push("Inspeção Visual"); objeto = "Tubulação"; break;
+      case "pig":
+        if (serv.has("pig_limpeza")) nomes.push("Limpeza");
+        if (serv.has("pig_inspecao") || serv.has("pig_dummy")) nomes.push("Inspeção MFL");
+        objeto = "Duto";
+        break;
+      default: continue;
+    }
+    const lin = linhasDe(q.respostas).length;
+    const plural = lin > 1 ? ({ "Tanque de Água Potável": "Tanques de Água Potável", "Tanque de Água": "Tanques de Água", Tanque: "Tanques", "Torre de Resfriamento": "Torres de Resfriamento", Tubulação: "Tubulações", Duto: "Dutos" } as Record<string, string>)[objeto] || objeto : objeto;
+    grupos.push(`${juntar(nomes)} em ${plural}`);
+  }
+  return { texto: juntar(grupos), vro };
+}
+
+function juntar(x: string[]): string {
+  const u = Array.from(new Set(x.filter(Boolean)));
+  return u.length <= 1 ? u.join("") : `${u.slice(0, -1).join(", ")} e ${u[u.length - 1]}`;
+}
+/** Minúsculas, mas mantém siglas (VRO, MFL, API). */
+const minusc = (s: string) => s.split(" ").map((w) => (/^[A-Z0-9]{2,}$/.test(w) ? w : w.toLowerCase())).join(" ");
+
+/** Rótulos curtos das colunas na tabela dos equipamentos do cliente. */
+const ROTULO_CURTO: Record<string, string> = {
+  tag: "Identificação", formato: "Formato", diametro: "Diâmetro", comprimento: "Comprimento", largura: "Largura", altura: "Altura",
+  boca_visita: "Boca de visita", sedimentos: "Sedimento", material: "Material", area: "Área",
+};
+
+/** Tabela com os equipamentos do questionário (só colunas preenchidas). */
+export function tabelaEquipamentos(q: QuestionarioMontagem): Elemento | null {
+  const def = QUESTIONARIOS[q.tipo];
+  const campo = def?.secoes.flatMap((s) => s.campos).find((c) => c.id === "equipamentos");
+  if (!campo || campo.tipo !== "tabela") return null;
+  const linhas = linhasDe(q.respostas);
+  if (!linhas.length) return null;
+  const cols = campo.colunas.filter((c: Coluna) => (c.calculo || ROTULO_CURTO[c.id]) && linhas.some((l) => colunaVisivel(c, l) && limpo(l[c.id])));
+  if (!cols.length) return null;
+  const usadas = cols.slice(0, 7);
+  const valor = (c: Coluna, l: Record<string, string>) => {
+    const v = limpo(l[c.id]);
+    if (!v || !colunaVisivel(c, l)) return "—";
+    if (c.tipo === "escolha") return c.opcoes.find((o) => o.valor === v)?.rotulo || v;
+    if (c.tipo === "numero") return `${v.replace(".", ",")} ${c.unidade}`;
+    return v;
+  };
+  return {
+    t: "tabela", titulo: campo.rotulo,
+    cab: usadas.map((c) => ROTULO_CURTO[c.id] || c.rotulo),
+    linhas: linhas.map((l) => usadas.map((c) => valor(c, l))),
+  };
+}
+
+/** Blocos que entram: ativos, do módulo da proposta (ou ligados à mão). */
+export function blocosEscolhidos(blocos: Bloco[], modulos: Set<string>, ligados: Record<string, boolean> = {}): Bloco[] {
+  return blocos
+    .filter((b) => b.ativo && (ligados[b.id] ?? b.modulos.some((m) => modulos.has(m))))
+    .sort((a, b) => a.ordem - b.ordem);
+}
+
+function trocar(e: Elemento, f: (s: string) => string): Elemento {
+  switch (e.t) {
+    case "p": case "sub": return { ...e, texto: f(e.texto) };
+    case "lista": return { ...e, itens: e.itens.map(f) };
+    case "ficha": return { ...e, linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]) };
+    case "check": return { ...e, grupos: e.grupos.map((g) => ({ ...g, linhas: g.linhas.map((l) => ({ ...l, texto: f(l.texto) })) })) };
+    default: return e;
+  }
+}
+
+/** Junta as listas de várias origens numa só (premissas, observações). */
+function juntarListas(els: Elemento[]): Elemento[] {
+  const outros = els.filter((e) => e.t !== "lista");
+  const itens = Array.from(new Set(els.flatMap((e) => (e.t === "lista" ? e.itens : []))));
+  return [...outros, ...(itens.length ? [{ t: "lista", itens } as Elemento] : [])];
+}
+
+/** Junta os check lists: grupos de mesmo título viram um, sem linha repetida. */
+function juntarChecks(els: Elemento[]): Elemento[] {
+  const grupos: GrupoCheck[] = [];
+  for (const e of els) {
+    if (e.t !== "check") continue;
+    for (const g of e.grupos) {
+      const k = g.titulo.trim().toLowerCase();
+      let alvo = grupos.find((x) => x.titulo.trim().toLowerCase() === k);
+      if (!alvo) { alvo = { titulo: g.titulo, linhas: [] }; grupos.push(alvo); }
+      for (const l of g.linhas) if (!alvo.linhas.some((x) => x.texto === l.texto)) alvo.linhas.push(l);
+    }
+  }
+  // Segurança do trabalho sempre por último.
+  grupos.sort((a, b) => Number(/seguran/i.test(a.titulo)) - Number(/seguran/i.test(b.titulo)));
+  return grupos.length ? [{ t: "check", grupos }] : [];
+}
+
+/** Sugestão de stand-by: preço médio do dia de serviço (em operação) e 70% dele (fora de operação). */
+export function sugestaoStandby(r: ResultadoCalculo): { em: number; fora: number } {
+  const serv = itensDoCliente(r).principais.filter((i) => i.tipo === "servico" && i.dias > 0);
+  const preco = serv.reduce((s, i) => s + i.preco, 0);
+  const dias = serv.reduce((s, i) => s + i.dias, 0);
+  if (!dias || !preco) return { em: 0, fora: 0 };
+  const cem = (n: number) => Math.round(n / 100) * 100;
+  const em = cem(preco / dias);
+  return { em, fora: cem(em * 0.7) };
+}
+
+export function dataPorExtenso(iso: string): { cidadeData: string; mesAno: string } {
+  const [a, m, d] = iso.split("-").map(Number);
+  return { cidadeData: `Itu, ${String(d).padStart(2, "0")} de ${MESES[m - 1]} de ${a}.`, mesAno: `${MESES[m - 1]}/${a}` };
+}
+
+const descricaoItem = (i: ItemCalculado) => `${i.titulo}${i.equipamento && i.tipo === "servico" ? ` – ${i.equipamento}` : ""}`;
+
+export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
+  const d = e.dados || {};
+  const { principais, opcionais } = itensDoCliente(e.resultado);
+  const modulos = modulosDaProposta(e.questionarios, e.resultado.itens);
+  const serv = servicosEmTexto(e.questionarios, e.resultado.itens);
+  const servicos = serv.texto || e.titulo;
+  const titulo = limpo(d.titulo) || `Proposta Técnica Comercial para ${servicos}${serv.vro ? " com Veículo Remotamente Operado (VRO)" : ""}`;
+  const numero = numeroDaProposta(e.numero, e.numeroAno, e.sigla, e.numeroRevisao);
+  const quando = dataPorExtenso(e.data);
+  const localTxt = [e.cliente, e.local].filter(Boolean).join(" – ");
+  const sub = (s: string) => s
+    .replace(/\{cliente\}/g, e.cliente)
+    .replace(/\{local\}/g, e.local || "local indicado pelo cliente")
+    .replace(/\{servicos\}/g, minusc(servicos));
+
+  const escolhidos = blocosEscolhidos(e.blocos, modulos, d.blocos).map((b) => ({ ...b, conteudo: b.conteudo.map((x) => trocar(x, sub)) }));
+  const da = (secao: SecaoBloco) => escolhidos.filter((b) => b.secao === secao);
+  const els = (secao: SecaoBloco) => da(secao).flatMap((b) => b.conteudo);
+  /** A seção só existe se tiver algum bloco além dos gerais. */
+  const especificos = (secao: SecaoBloco) => da(secao).some((b) => !b.modulos.includes("geral"));
+
+  const secoes: Secao[] = [];
+  const add = (titulo: string, elementos: Elemento[]) => { if (elementos.length) secoes.push({ titulo, elementos }); };
+
+  if (especificos("introducao")) add("INTRODUÇÃO DA TÉCNICA", els("introducao"));
+  if (especificos("equipamentos")) add("DADOS DOS EQUIPAMENTOS", els("equipamentos"));
+
+  // Escopo: frase, equipamentos do cliente e textos dos serviços.
+  const escopo: Elemento[] = [{ t: "p", texto: `Esta proposta técnica comercial abrange ${minusc(servicos)}. Localização: ${localTxt}.` }];
+  for (const q of e.questionarios) {
+    if (!e.resultado.itens.some((i) => !i.removido && i.questionarioId === q.id)) continue;
+    const tab = tabelaEquipamentos(q);
+    if (tab) escopo.push(tab);
+  }
+  escopo.push(...els("escopo"));
+  add("ESCOPO DA PROPOSTA", escopo);
+
+  add("PREMISSAS", juntarListas(els("premissas")));
+  add("CHECK LIST DAS ATIVIDADES", juntarChecks(els("checklist")));
+  add("DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", [
+    { t: "p", texto: "Após a conclusão dos serviços, os equipamentos serão embalados e transportados para a nossa oficina em Itu – São Paulo." },
+    { t: "p", texto: "A área utilizada para realizar os serviços será limpa, como parte da nossa política de housekeeping." },
+  ]);
+
+  // Preços
+  const t = e.resultado.totais;
+  const precos: Elemento[] = [{ t: "p", texto: "Apresentamos os preços para execução do projeto, conforme abaixo:" }];
+  precos.push({
+    t: "precos", titulo: servicos,
+    itens: principais.map((i, k) => ({ n: String(k + 1), descricao: descricaoItem(i), preco: R$(i.preco) })),
+    total: R$(t.preco), rotuloTotal: "Valor total em Reais",
+  });
+  if (opcionais.length) {
+    precos.push({ t: "p", texto: "**Itens opcionais** (contratados à parte; não estão no valor total acima):" });
+    precos.push({
+      t: "precos",
+      itens: opcionais.map((i, k) => ({ n: String(k + 1), descricao: `${descricaoItem(i)} (opcional)`, preco: R$(i.preco) })),
+    });
+  }
+  const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização, integração e execução dos serviços;`];
+  for (const l of limpo(d.observacoes).split(/\n+/)) if (l.trim()) obs.push(l.trim());
+  precos.push(...juntarListas([{ t: "lista", itens: obs }, ...els("precos")]));
+  add("PREÇOS", precos);
+
+  if (especificos("fornecimentos"))
+    add("FORNECIMENTOS", [{ t: "p", texto: "Para o projeto completo, a ASP fornecerá temporariamente os seguintes equipamentos e serviços:" }, ...els("fornecimentos")]);
+
+  // Stand-by
+  const sug = sugestaoStandby(e.resultado);
+  const em = d.standbyEmOperacao ?? sug.em;
+  const fora = d.standbyForaOperacao ?? sug.fora;
+  const sb: [string, string][] = [];
+  if (em > 0) sb.push(["Diária de equipe e equipamentos em operação", R$(em)]);
+  if (fora > 0) sb.push(["Diária de equipe e equipamentos fora de operação", R$(fora)]);
+  if (sb.length) add("STAND BY / DIÁRIA EXTRA", [
+    { t: "p", texto: "Na ocorrência de imprevistos não motivados pela ASP que impossibilitem ou interrompam a continuidade dos serviços, será cobrada diária extra conforme tabela abaixo:" },
+    { t: "valores", linhas: sb },
+  ]);
+
+  // Termos e condições
+  const pagamento = (limpo(d.pagamento) || "30 DDL").split(/\n+/).map((s) => s.trim()).filter(Boolean);
+  const termos: Elemento[] = [
+    { t: "p", texto: "O pagamento pelos serviços deverá ser realizado nas seguintes condições:" },
+    { t: "lista", itens: pagamento },
+  ];
+  if (t.prazoDias > 30) termos.push({ t: "p", texto: "**Nota:** Para projetos com duração superior a 30 dias, a Contratada realizará a medição e o faturamento dos serviços a cada período de 30 dias." });
+  termos.push(...els("termos"));
+  for (const l of limpo(e.condicoes).split(/\n+/)) if (l.trim()) termos.push({ t: "p", texto: l.trim() });
+  termos.push(
+    { t: "termo", titulo: "Início dos serviços", valor: limpo(d.inicio) || "A combinar" },
+    { t: "termo", titulo: "Prazo de execução", valor: limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias` },
+    { t: "termo", titulo: "Impostos", valor: limpo(d.impostos) || "Inclusos" },
+    { t: "termo", titulo: "Validade da proposta", valor: `${e.validadeDias} dias` },
+  );
+  add("TERMOS E CONDIÇÕES", termos);
+
+  if (especificos("anexos")) add("EQUIPAMENTOS", els("anexos"));
+
+  // Carta
+  const att = limpo(d.att);
+  const saudacao = limpo(d.saudacao) || (att ? "Prezado(a)," : "Prezados,");
+  const carta = {
+    cidadeData: quando.cidadeData, cliente: e.cliente, att, saudacao,
+    ref: limpo(d.ref) || `REF.: PROPOSTA TÉCNICA COMERCIAL PARA ${servicos.toUpperCase()}.`,
+    elementos: els("carta"), fecho: "Cordialmente,",
+  };
+
+  const assinantes = [e.diretor];
+  if (e.assinante.nome && e.assinante.nome.trim().toLowerCase() !== e.diretor.nome.trim().toLowerCase()) assinantes.push(e.assinante);
+
+  const nomeArquivo = `Proposta ${numero ? numero.replace(/\//g, "") + " " : ""}${e.titulo}`
+    .replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").slice(0, 110).trim();
+
+  return {
+    capa: {
+      titulo, mesAno: quando.mesAno, cliente: e.cliente, numero: numero || "(sem número)",
+      att: [att, limpo(d.attCargo)].filter(Boolean).join(" / "), tel: limpo(d.tel), email: limpo(d.email),
+    },
+    carta, assinantes, secoes, rascunho: e.rascunho, nomeArquivo,
+  };
+}
