@@ -11,8 +11,8 @@ import { formatarMoeda } from "@/lib/extenso";
 import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
-  calcularProposta, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas,
-  type AjusteItem, type Ajustes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
+  calcularProposta, FRETES, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
+  type AjusteItem, type Ajustes, type ChaveFrete, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
@@ -40,6 +40,8 @@ interface Oportunidade { id: string; titulo: string }
 interface Alterado { id: string; tipo: keyof typeof QUESTIONARIOS; motivo: string }
 interface ParAlterado { chave: string; rotulo: string; unidade: string; antes: number | null; agora: number }
 
+/** Ações que exigem os fretes preenchidos. */
+const BLOQUEIA_FRETE: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "enviar"];
 const R$ = (n: number) => `R$ ${formatarMoeda(n)}`;
 const pct = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 const campo = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
@@ -64,6 +66,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   const [historico, setHistorico] = useState<Historico[]>([]);
   const [oportunidades, setOportunidades] = useState<Oportunidade[]>([]);
   const [perfil, setPerfil] = useState<string | null>(null);
+  /** Muda a cada carga: refaz os campos de frete com os valores salvos. */
+  const [carga, setCarga] = useState(0);
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/propostas/${params.id}`, { cache: "no-store" });
@@ -72,7 +76,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     const x: Proposta = d.proposta;
     setP(x); setAlterados(d.questionariosAlterados || []); setParAlterados(d.parametrosAlterados || []);
     setTitulo(x.titulo); setLocal(x.local || ""); setDistancia(campo(x.distancia_km)); setMargem(campo(x.margem_pct));
-    setAjustes(x.ajustes || {}); setSujo(false);
+    setAjustes(x.ajustes || {}); setSujo(false); setCarga((c) => c + 1);
     setValidade(String(x.validade_dias ?? VALIDADE_PADRAO)); setCondicoes(x.condicoes || "");
     setHistorico(d.historico || []); setOportunidades(d.oportunidades || []); setPerfil(d.perfil || null);
   }, [params.id]);
@@ -107,6 +111,20 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       for (const k of Object.keys(novo) as (keyof AjusteItem)[]) if (novo[k] === undefined || novo[k] === null) delete novo[k];
       const out = { ...a };
       if (Object.keys(novo).length) out[id] = novo; else delete out[id];
+      return out;
+    });
+    setSujo(true); setOk(null);
+  };
+
+  /** Frete da proposta (fica no ajuste da mobilização; null = não informado). */
+  const mudarFrete = (k: ChaveFrete, n: number | null) => {
+    setAjustes((a) => {
+      const mob: AjusteItem = { ...(a.mobilizacao || {}) };
+      const f = { ...(mob.fretes || {}) };
+      if (n == null) delete f[k]; else f[k] = n;
+      if (Object.keys(f).length) mob.fretes = f; else delete mob.fretes;
+      const out = { ...a };
+      if (Object.keys(mob).length) out.mobilizacao = mob; else delete out.mobilizacao;
       return out;
     });
     setSujo(true); setOk(null);
@@ -179,7 +197,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         {" · "}{p.questionarios.map((q) => QUESTIONARIOS[q.tipo]?.titulo || q.tipo).join(", ")}
         {" · "}atualizada em {new Date(p.atualizado_em).toLocaleString("pt-BR")}{p.atualizado_por ? ` por ${p.atualizado_por}` : ""}
       </p>
-      <PainelSituacao p={p} itens={res.itens} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades}
+      <PainelSituacao p={p} itens={res.itens} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades} fretesPendentes={res.fretesPendentes}
         onFeito={async (m) => { setOk(m); setErro(null); await carregar(); }} onErro={setErro} />
       {/* Resultado da última ação: fixo na tela, perto da barra de salvar
           (no celular, o topo da página fica fora da vista). */}
@@ -257,6 +275,23 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <input value={margem} disabled={!editavel} inputMode="decimal" onChange={(e) => { setMargem(e.target.value); setSujo(true); }} />
         </label>
       </div>
+
+      {/* Fretes: variam a cada proposta; obrigatórios para aprovar e enviar */}
+      {res.itens.some((i) => i.id === "mobilizacao") && (
+        <div className="card" style={{ borderLeft: res.fretesPendentes.length ? "4px solid var(--pendente)" : undefined }}>
+          <h2 style={{ fontSize: 15, margin: "0 0 4px" }}>Fretes desta proposta</h2>
+          <p className="detalhe" style={{ margin: "0 0 10px" }}>
+            Valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da Mobilização, com impostos e margem.
+            {res.fretesPendentes.length > 0 && <> Sem os três preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
+          </p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+            {FRETES.map((f) => (
+              <CampoFrete key={`${f.chave}-${carga}`} id={`frete-${f.chave}`} rotulo={f.rotulo} ajuda={f.ajuda} editavel={!!editavel}
+                valor={valorFrete(ajustes.mobilizacao?.fretes, f.chave)} onMudar={(n) => mudarFrete(f.chave, n)} />
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Documento para o cliente */}
       <div className="card grade-doc" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 180px) minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
@@ -442,7 +477,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                     <input id={`just-${i.id}`} value={aj.justificativa || ""} maxLength={500} aria-invalid={precisaJust || undefined}
                       placeholder="Ex.: cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
                   </label>
-                  {Object.keys(aj).length > 0 && (
+                  {Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
                       onClick={() => onMudar({ dias: null, margem: null, equipe: null, extras: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
                       Voltar ao calculado
@@ -472,7 +507,7 @@ function Extras({ extras, onMudar }: { extras: { descricao: string; valor: numbe
   const v = lerNumeroDecimal(valor);
   return (
     <div style={{ marginTop: 8 }}>
-      <span className="detalhe">Custos extras (ex.: andaime, guindaste, frete do robô)</span>
+      <span className="detalhe">Custos extras (ex.: andaime, guindaste)</span>
       {extras.map((x, k) => (
         <div key={k} style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <span style={{ flex: 1 }}>{x.descricao}</span><span>{R$(x.valor)}</span>
@@ -489,9 +524,35 @@ function Extras({ extras, onMudar }: { extras: { descricao: string; valor: numbe
   );
 }
 
+/** Campo de um frete: R$ total; vazio = não informado (obrigatório). */
+function CampoFrete({ id, rotulo, ajuda, valor, editavel, onMudar }: {
+  id: string; rotulo: string; ajuda: string; valor: number | null; editavel: boolean; onMudar: (n: number | null) => void;
+}) {
+  const [s, setS] = useState(valor == null ? "" : campo(valor));
+  const n = lerNumeroDecimal(s);
+  const invalido = n != null && (Number.isNaN(n) || n < 0);
+  const vazio = !s.trim();
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span className="detalhe">
+        {rotulo} (R$){" "}
+        {editavel && (vazio || invalido) && <span style={{ color: "var(--perigo)", fontWeight: 600 }}>{invalido ? "· valor inválido" : "· obrigatório"}</span>}
+      </span>
+      <input id={id} value={s} disabled={!editavel} inputMode="decimal" placeholder="0 se não houver" aria-invalid={editavel && (vazio || invalido) ? true : undefined}
+        aria-describedby={`${id}-ajuda`}
+        onChange={(e) => {
+          setS(e.target.value);
+          const v = lerNumeroDecimal(e.target.value);
+          onMudar(v == null || Number.isNaN(v) || v < 0 ? null : v);
+        }} />
+      <span id={`${id}-ajuda`} className="detalhe" style={{ fontSize: 12 }}>{ajuda}</span>
+    </label>
+  );
+}
+
 /** Situação da proposta e as ações possíveis (aprovação e envio). */
-function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, onFeito, onErro }: {
-  p: Proposta; itens: ItemCalculado[]; perfil: string | null; abaixoMinimo: boolean; sujo: boolean; oportunidades: Oportunidade[];
+function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, fretesPendentes, onFeito, onErro }: {
+  p: Proposta; itens: ItemCalculado[]; perfil: string | null; abaixoMinimo: boolean; sujo: boolean; oportunidades: Oportunidade[]; fretesPendentes: string[];
   onFeito: (msg: string) => void | Promise<void>; onErro: (e: string | null) => void;
 }) {
   const [aberta, setAberta] = useState<AcaoProposta | null>(null);
@@ -571,7 +632,7 @@ function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, o
       {(acoes.length > 0 || revisavel) && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, alignItems: "center" }}>
           {acoes.map((a) => (
-            <button key={a} type="button" disabled={ocupado || (sujo && a !== "cancelar")}
+            <button key={a} type="button" disabled={ocupado || (sujo && a !== "cancelar") || (BLOQUEIA_FRETE.includes(a) && fretesPendentes.length > 0)}
               className={principal.includes(a) ? "btn-azul" : a === "cancelar" ? "btn-sec btn-perigo" : "btn-doc"}
               aria-expanded={aberta === a} onClick={() => { setAberta(aberta === a ? null : a); setMotivo(""); setRevisando(false); }}>
               {ROTULO_ACAO[a]}
@@ -582,6 +643,9 @@ function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, o
               onClick={() => { setRevisando(!revisando); setAberta(null); }}>Nova revisão</button>
           )}
           {sujo && <span className="detalhe">Salve as alterações antes.</span>}
+          {!sujo && fretesPendentes.length > 0 && acoes.some((a) => BLOQUEIA_FRETE.includes(a)) && (
+            <span className="detalhe" style={{ color: "var(--perigo)" }}>Preencha os fretes desta proposta: {fretesPendentes.join(", ")} (0 se não houver).</span>
+          )}
         </div>
       )}
       {revisando && (

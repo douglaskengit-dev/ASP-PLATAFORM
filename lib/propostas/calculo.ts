@@ -21,6 +21,22 @@ export const ROTULO_FUNCAO: Record<Funcao, string> = {
 
 export interface CustoExtra { descricao: string; valor: number }
 
+/** Valores que o Comercial informa em cada proposta (R$ total, ida e volta),
+ *  guardados no ajuste da mobilização. Obrigatórios para pedir aprovação,
+ *  aprovar e enviar: 0 quando não houver; null/ausente = não informado. */
+export interface Fretes { caminhao?: number | null; munck?: number | null; aereo?: number | null }
+export type ChaveFrete = keyof Fretes;
+export const FRETES: { chave: ChaveFrete; rotulo: string; ajuda: string }[] = [
+  { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, ida e volta" },
+  { chave: "munck", rotulo: "Caminhão munck", ajuda: "Içamento/descarga dos equipamentos pela ASP" },
+  { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, ida e volta (total)" },
+];
+/** Valor informado de um frete (null = não informado). */
+export function valorFrete(f: Fretes | undefined, k: ChaveFrete): number | null {
+  const v = f?.[k];
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
 /** O que o Comercial muda num item (vazio = como calculado). */
 export interface AjusteItem {
   dias?: number | null;
@@ -32,6 +48,8 @@ export interface AjusteItem {
   margem?: number | null;
   extras?: CustoExtra[];
   justificativa?: string;
+  /** Só na mobilização. */
+  fretes?: Fretes;
 }
 export type Ajustes = Record<string, AjusteItem>;
 
@@ -88,7 +106,11 @@ export interface Totais {
   /** Algum item opcional com margem abaixo do mínimo. */
   opcionalAbaixoMinimo?: boolean;
 }
-export interface ResultadoCalculo { itens: ItemCalculado[]; totais: Totais; avisos: string[]; estimado: boolean }
+export interface ResultadoCalculo {
+  itens: ItemCalculado[]; totais: Totais; avisos: string[]; estimado: boolean;
+  /** Rótulos dos fretes ainda não informados (bloqueiam aprovação e envio). */
+  fretesPendentes: string[];
+}
 
 // ── Utilidades ────────────────────────────────────────────────────────────────
 
@@ -542,8 +564,12 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const { dias: dAj, extras } = aplicarAjuste(a);
     const dias = diasMob;
     const custos: LinhaCusto[] = [...custosEquipe(p, equipeViagem, dias, true)];
+    const avisosMob: string[] = [];
+    const vAereo = valorFrete(a.fretes, "aereo"), vCaminhao = valorFrete(a.fretes, "caminhao"), vMunck = valorFrete(a.fretes, "munck");
     if (fx.aereo) {
-      custos.push(linha("transporte", `Aéreo ida e volta (${nViagem} pessoa(s))`, nViagem, "pessoa", p.custo_aereo ?? 0));
+      // Sem o frete aéreo informado, estima pela tabela até o Comercial preencher.
+      if (vAereo == null && nViagem) custos.push(linha("transporte", `Aéreo ida e volta, estimativa (${nViagem} pessoa(s))`, nViagem, "pessoa", p.custo_aereo ?? 0));
+      if (vAereo === 0) avisosMob.push("Distância acima do limite aéreo, mas o frete aéreo está R$ 0: confira.");
       custos.push(linha("transporte", "Translado aeroporto", 1, "viagem", p.custo_translado ?? 0));
     } else if (nViagem) {
       const v = veiculos(nViagem);
@@ -551,6 +577,13 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custos.push(linha("transporte", "Combustível de viagem", v * dias, "dia", p.custo_combustivel_viagem ?? 0));
     }
     if (nViagem) custos.push(linha("estadia", `Refeições em viagem (${nViagem} pessoa(s))`, nViagem * dias, "dia", p.custo_refeicao ?? 0));
+    if (vAereo) {
+      custos.push(linha("transporte", `Frete aéreo: passagens da equipe (${nViagem} pessoa(s))`, 1, "total", vAereo));
+      if (!fx.aereo) avisosMob.push("Frete aéreo informado, mas a distância indica viagem rodoviária (o veículo continua no custo): confira.");
+    }
+    if (vCaminhao) custos.push(linha("transporte", "Frete de caminhão (equipamentos)", 1, "total", vCaminhao));
+    if (vMunck) custos.push(linha("equipamentos", "Caminhão munck", 1, "total", vMunck));
+    for (const f of FRETES) if (valorFrete(a.fretes, f.chave) == null) avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
     for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
     const { custo, preco } = precificar(p, custos, margemPct);
@@ -558,7 +591,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     if (dAj != null && dAj !== fx.dias) memoria.push(`Ajustado pelo Comercial para ${fmt(dAj)} dia(s)${a.justificativa ? `: ${a.justificativa}` : ""}`);
     mobItens.push({
       id: "mobilizacao", tipo: "mobilizacao", titulo: "Mobilização e desmobilização", diasCalculados: fx.dias, dias, memoria,
-      avisos: fx.estimado ? ["Informe a distância da base até o local."] : [], estimado: fx.estimado, opcional: false, paralelo: false,
+      avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado, opcional: false, paralelo: false,
       removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos, custo, margemPct, preco,
       ajustado: (dAj != null && dAj !== fx.dias) || extras.length > 0,
     });
@@ -611,6 +644,8 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   if (!servicos.length) avisos.push("Nenhum item de serviço: confira os serviços marcados e a tabela de equipamentos.");
   else if (!principais.some((i) => i.tipo === "servico")) avisos.push("Todos os itens estão opcionais ou removidos: o total principal fica só com mobilização e integração.");
   const estimado = principais.some((i) => i.estimado);
+  const fretesMob = ativos.length ? aj.mobilizacao?.fretes : undefined;
+  const fretesPendentes = ativos.length ? FRETES.filter((f) => valorFrete(fretesMob, f.chave) == null).map((f) => f.rotulo) : [];
   const opcionalAbaixoMinimo = validos.some((i) => i.opcional && i.preco > 0 && i.margemPct < margemMinima - 0.005);
 
   return {
@@ -623,5 +658,6 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     },
     avisos,
     estimado,
+    fretesPendentes,
   };
 }

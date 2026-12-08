@@ -111,6 +111,30 @@ test("mobilização por faixa de distância", () => {
   assert.ok(mob.custos.some((c) => c.descricao.startsWith("Aéreo") && c.qtd === 3));
 });
 
+test("fretes do Comercial: pendentes até informar; entram na mobilização; aéreo substitui a estimativa", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  const mobDe = (r) => r.itens.find((i) => i.id === "mobilizacao");
+  const sem = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25 });
+  assert.deepEqual(sem.fretesPendentes, ["Frete de caminhão", "Caminhão munck", "Frete aéreo"]);
+  assert.ok(mobDe(sem).custos.some((c) => c.descricao.startsWith("Aéreo ida e volta, estimativa")));
+  const fretes = { caminhao: 3000, munck: 0, aereo: 5000 };
+  const com = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes } } });
+  assert.deepEqual(com.fretesPendentes, []);
+  const mob = mobDe(com);
+  assert.ok(!mob.custos.some((c) => c.descricao.includes("estimativa")));
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
+  assert.ok(!mob.custos.some((c) => c.descricao === "Caminhão munck"), "munck 0 não vira linha");
+  assert.equal(mob.ajustado, false, "frete não conta como ajuste");
+  // Ajuste válido sem justificativa; negativo é recusado; só na mobilização.
+  const ids = new Set(com.itens.map((i) => i.id));
+  const v = validarAjustes({ mobilizacao: { fretes } }, ids);
+  assert.deepEqual(v.ajustes.mobilizacao.fretes, fretes);
+  assert.ok("erro" in validarAjustes({ mobilizacao: { fretes: { caminhao: -1 } } }, ids));
+  const outro = servicos(com)[0].id;
+  assert.equal(validarAjustes({ [outro]: { fretes } }, ids).ajustes[outro], undefined);
+});
+
 test("integração: dias do questionário entram uma vez", () => {
   const resp = { seg_integracao: "sim", seg_integracao__detalhe: "2", faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] };
   const r = proposta([{ id: "q", tipo: "costado", respostas: resp }]);

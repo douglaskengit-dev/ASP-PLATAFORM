@@ -1,6 +1,6 @@
 /** Validação do que o Comercial envia ao salvar a proposta (ajustes por item,
  * distância, margem). Pura: usada na API e na tela. */
-import { FUNCOES, type AjusteItem, type Ajustes, type Equipe } from "./calculo";
+import { FRETES, FUNCOES, type AjusteItem, type Ajustes, type Equipe, type Fretes } from "./calculo";
 
 export const LIMITE_DIAS = 365;
 export const LIMITE_EXTRAS = 20;
@@ -57,6 +57,17 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
         ex.push({ descricao, valor });
       }
       if (ex.length) r.extras = ex;
+    }
+    // Fretes: só na mobilização (R$ total; 0 = não há).
+    if (id === "mobilizacao" && a.fretes && typeof a.fretes === "object" && !Array.isArray(a.fretes)) {
+      const f: Fretes = {};
+      for (const { chave, rotulo } of FRETES) {
+        const n = (a.fretes as Record<string, unknown>)[chave];
+        if (n == null) continue;
+        if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e8) return { erro: `${rotulo}: informe um valor em R$ (0 se não houver).` };
+        f[chave] = Math.round(n * 100) / 100;
+      }
+      if (Object.keys(f).length) r.fretes = f;
     }
     for (const k of ["opcional", "paralelo", "robo", "removido"] as const) {
       const b = bool(a[k]);
