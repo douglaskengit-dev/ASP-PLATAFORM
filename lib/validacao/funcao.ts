@@ -55,6 +55,18 @@ export const PERMISSOES_FUNCAO = [
     perfisSempre: "Administrador, Gerência e Operações",
   },
   {
+    chave: "pode_ver_precificacao",
+    rotulo: "Ver a precificação",
+    ajuda: "Abre Precificação (menu) e consulta a tabela de preços e o histórico de mudanças, sem alterar.",
+    perfisSempre: "Administrador, Gerência e Comercial",
+  },
+  {
+    chave: "pode_editar_precificacao",
+    rotulo: "Alterar a precificação",
+    ajuda: "Altera e confirma os valores da tabela de preços usados no cálculo das propostas (inclui ver).",
+    perfisSempre: "Administrador e Gerência",
+  },
+  {
     chave: "lideranca_equipe",
     rotulo: "Conta como liderança da equipe (aviso da execução)",
     ajuda: "Sem ninguém com esta marca na equipe da execução, o agendamento avisa “equipe sem liderança”.",
@@ -90,6 +102,7 @@ export function semPermissoes(): PermissoesFuncao {
   return {
     pode_aprovar_medicao: false, pode_excluir_projetos: false, pode_editar_revisao: false,
     pode_registrar_medicao: false, pode_registrar_fotos: false, pode_preparar_rdo: false,
+    pode_ver_precificacao: false, pode_editar_precificacao: false,
     lideranca_equipe: false,
   };
 }
