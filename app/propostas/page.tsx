@@ -72,6 +72,7 @@ export default function PropostasPage() {
   return (
     <div className="page-larga">
       <TituloPagina titulo="Propostas" subtitulo="Cálculo da proposta a partir dos questionários revisados: dias, custos, preço e margem de cada serviço." />
+      <p className="detalhe" style={{ marginTop: 0 }}><Link href="/propostas/biblioteca">Biblioteca de textos da proposta para o cliente</Link> (textos por serviço, numeração e assinatura)</p>
       {aviso && <p className="erro-texto">{aviso}</p>}
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
 

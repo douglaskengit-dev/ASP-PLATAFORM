@@ -6,23 +6,10 @@ import { recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import type { Parametros } from "@/lib/propostas/calculo";
 import { blocosEscolhidos, modulosDaProposta, numeroDaProposta, servicosEmTexto, sugestaoStandby } from "@/lib/propostas/envio/montar";
 import { DOCUMENTO_EDITAVEL, MSG_MIGRACAO_DOCUMENTO, assinanteDe, lerBlocos, lerConfig, normalizarDados } from "@/lib/propostas/envio/servidor";
-import { ROTULO_SECAO, type Bloco, type DadosDocumento } from "@/lib/propostas/envio/tipos";
+import { ROTULO_SECAO, type DadosDocumento } from "@/lib/propostas/envio/tipos";
+import { rotuloBloco } from "@/lib/propostas/envio/biblioteca";
 
 export const runtime = "nodejs";
-
-/** Nome do bloco na tela: título, primeiro subtítulo ou começo do texto. */
-function rotuloBloco(b: Bloco): string {
-  if (b.titulo) return b.titulo;
-  for (const e of b.conteudo) {
-    if (e.t === "sub") return e.texto;
-    if (e.t === "p") return e.texto.replace(/\*\*/g, "").slice(0, 80);
-    if (e.t === "lista" && e.itens[0]) return e.itens[0].slice(0, 80);
-    if (e.t === "check" && e.grupos[0]) return `Check list: ${e.grupos.map((g) => g.titulo).join(", ")}`.slice(0, 80);
-    if (e.t === "imagens") return `Fotos: ${e.legenda || e.itens.map((i) => i.legenda).filter(Boolean).join(", ") || "sem legenda"}`.slice(0, 80);
-    if (e.t === "ficha") return e.titulo || "Ficha técnica";
-  }
-  return b.id;
-}
 
 async function lerProposta(id: string) {
   const supabase = getSupabaseRouteClient();
