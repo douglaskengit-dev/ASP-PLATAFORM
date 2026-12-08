@@ -15,7 +15,16 @@ export const ROTULO_ELEMENTO: Record<TipoElemento, string> = {
   valores: "Tabela de valores (descrição / valor)", termo: "Item dos termos (título / valor)",
 };
 
-export const RE_IMAGEM = /^modelo:[a-z0-9][a-z0-9-]{0,60}\.(jpg|png)$/;
+/** Fotos: "modelo:<arquivo>" (as que vêm com o sistema) ou "foto:<uuid>.jpg"
+ *  (enviadas pela Gerência, no storage em propostas/biblioteca/). */
+export const RE_IMAGEM = /^(modelo:[a-z0-9][a-z0-9-]{0,60}|foto:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(jpg|png)$/;
+export const PASTA_FOTOS = "propostas/biblioteca";
+/** Caminho no storage de uma foto enviada ("foto:…"); null para as do modelo. */
+export const caminhoFoto = (src: string) => (/^foto:/.test(src) && RE_IMAGEM.test(src) ? `${PASTA_FOTOS}/${src.slice(5)}` : null);
+/** Tamanho máximo de uma foto enviada (já reduzida no navegador). */
+/** Foto na tela da biblioteca. */
+export interface FotoTela { src: string; nome: string; enviada: boolean }
+export const MAX_FOTO_BYTES = 4 * 1024 * 1024;
 const MAX_ELEMENTOS = 60;
 
 /** Nome do bloco na tela: título, primeiro subtítulo ou começo do texto. */

@@ -13,7 +13,8 @@ export interface ImagemLida { dados: Buffer; formato: "jpg" | "png"; largura: nu
 
 const cache = new Map<string, ImagemLida | null>();
 
-/** "modelo:arquivo.jpg" → imagem da pasta do modelo. Outra origem ou arquivo
+/** "modelo:arquivo.jpg" → imagem da pasta do modelo; "foto:<uuid>.jpg" →
+ *  foto enviada para a biblioteca (storage). Outra origem ou arquivo
  *  inexistente → null (a imagem é pulada, o documento sai mesmo assim). */
 export async function lerImagem(src: string): Promise<ImagemLida | null> {
   if (cache.has(src)) return cache.get(src)!;
@@ -25,6 +26,18 @@ export async function lerImagem(src: string): Promise<ImagemLida | null> {
       const t = tamanhoImagem(dados);
       if (t) r = { dados, ...t };
     } catch { r = null; }
+  }
+  const f = /^foto:([0-9a-f-]{36}\.(jpg|png))$/.exec(src);
+  if (f) {
+    try {
+      // Import tardio: o storage só é usado quando a proposta tem foto enviada.
+      const { baixarArquivo } = await import("@/lib/processos/arquivos");
+      const dados = await baixarArquivo(`propostas/biblioteca/${f[1]}`);
+      const t = tamanhoImagem(dados);
+      if (t) r = { dados, ...t };
+    } catch {
+      return null; // falha de rede não fica no cache: tenta de novo na próxima
+    }
   }
   cache.set(src, r);
   return r;
@@ -45,4 +58,16 @@ export function tamanhoImagem(b: Buffer): { formato: "jpg" | "png"; largura: num
     }
   }
   return null;
+}
+
+/** Confere uma foto enviada para a biblioteca: JPEG ou PNG de verdade (pelo
+ *  conteúdo, não pelo nome), dentro dos limites. Erro em texto ou o formato. */
+export function conferirFoto(b: Buffer, maxBytes: number): { erro: string } | { formato: "jpg" | "png"; largura: number; altura: number } {
+  if (!b.length) return { erro: "Arquivo vazio." };
+  if (b.length > maxBytes) return { erro: `Foto grande demais (máx. ${Math.round(maxBytes / 1024 / 1024)} MB).` };
+  const t = tamanhoImagem(b);
+  if (!t) return { erro: "Envie uma foto em JPEG ou PNG." };
+  if (t.largura < 100 || t.altura < 100) return { erro: "Foto pequena demais (mínimo 100 × 100 pixels)." };
+  if (t.largura > 8000 || t.altura > 8000) return { erro: "Foto grande demais (máximo 8000 pixels de lado)." };
+  return t;
 }
