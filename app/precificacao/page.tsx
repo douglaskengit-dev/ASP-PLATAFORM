@@ -59,7 +59,7 @@ export default function PrecificacaoPage() {
       {aviso && <p className="erro-texto">{aviso}</p>}
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
-      {!podeEditar && <p className="detalhe">Somente consulta: os valores são alterados pela Administração e pela Gerência.</p>}
+      {!podeEditar && <p className="detalhe">Somente consulta: os valores são alterados pela Administração, pela Gerência e pelo Comercial.</p>}
       {pendentes > 0 && (
         <div className="card" style={{ borderLeft: "4px solid var(--pendente)", padding: "14px 18px" }}>
           <strong>{pendentes} {pendentes === 1 ? "valor a confirmar" : "valores a confirmar"}.</strong>{" "}

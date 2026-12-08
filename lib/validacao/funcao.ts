@@ -64,7 +64,7 @@ export const PERMISSOES_FUNCAO = [
     chave: "pode_editar_precificacao",
     rotulo: "Alterar a precificação",
     ajuda: "Altera e confirma os valores da tabela de preços usados no cálculo das propostas (inclui ver).",
-    perfisSempre: "Administrador e Gerência",
+    perfisSempre: "Administrador, Gerência e Comercial",
   },
   {
     chave: "lideranca_equipe",
