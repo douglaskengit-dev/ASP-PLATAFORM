@@ -15,7 +15,8 @@
     "teste:proposta": "node scripts/testar-calculo-proposta.js",
     "teste:followup-projetos": "node scripts/testar-followup-projetos.js",
     "teste:regras-status": "node scripts/testar-regras-status.js",
-    "teste:proposta-envio": "node scripts/testar-proposta-envio.js"
+    "teste:proposta-envio": "node scripts/testar-proposta-envio.js",
+    "teste:relatorio-envio": "node scripts/testar-relatorio-envio.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",

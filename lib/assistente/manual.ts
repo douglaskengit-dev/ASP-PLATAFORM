@@ -343,7 +343,7 @@ A Gerência aprova ou reprova a versão do relatório que está em aprovação; 
 
 **Reprovar**: clique em **Reprovar (Ajustar)**, escolha a **categoria** (Dados incorretos, Fotos, Texto/redação, Medição, Formatação, Laudo/Laboratório ou Outro) e descreva o motivo com ao menos 15 caracteres. A OS volta uma fase e a equipe vê o motivo no topo da OS.
 
-**Versão assinada**: com o relatório aprovado, Comercial, Gerência ou Administrador usam **Enviar versão assinada** (PDF real, até 30 MB). O relatório passa a "assinado" e ganha os botões **Baixar assinado** e **Baixar original**. Só Gerência e Administrador podem trocar a versão assinada.
+**Versão assinada**: com o relatório aprovado, Comercial, Gerência ou Administrador usam **Enviar versão assinada** (PDF real, até 30 MB). O relatório passa a "assinado" e ganha os botões **Baixar assinado** e **Baixar original**. Só Gerência e Administrador podem trocar a versão assinada. Quando a versão assinada do relatório de execução entra, o Comercial recebe um aviso no sino e no celular: o responsável pela oportunidade que gerou o projeto ou, sem ele, todo o Comercial (quem enviou a versão assinada não é avisado). Na OS, o relatório assinado ganha duas marcações, **Enviado ao cliente** e **Enviado para impressão**, que guardam quem marcou e quando (Comercial, Gerência ou Administrador; valem também com a OS encerrada). Com as duas marcadas, o aviso sai das pendências. Se a versão assinada for trocada, as marcações recomeçam e o aviso é enviado de novo.
 
 Se duas pessoas aprovarem ao mesmo tempo, só a primeira vale; a segunda vê "Já aprovado por … em …".
 

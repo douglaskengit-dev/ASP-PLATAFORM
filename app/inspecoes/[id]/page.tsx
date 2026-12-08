@@ -100,6 +100,7 @@ import { arquivosDaOS, enviarLaudoPdf, examinarLaudoLocal } from "@/lib/asp/laud
 import EncerramentoOS from "@/app/components/EncerramentoOS";
 import EntregasCliente from "@/app/components/EntregasCliente";
 import { agendamentoFuturo, ativoNoCatalogo, contatosAtivos, textoEncerrada } from "@/lib/validacao";
+import { PERFIS_MARCAR_ENVIO, ROTULO_MARCA, type MarcaEnvio } from "@/lib/asp/relatorio-envio";
 
 interface Projeto {
   id: string;
@@ -166,6 +167,9 @@ interface Relatorio {
   enviado_por?: string | null; aprovado_por?: string | null; avaliado_por?: string | null; avaliado_em?: string | null;
   motivo_categoria?: string | null; atualizado_em?: string | null;
   assinado_path?: string | null; assinado_hash?: string | null; assinado_por?: string | null; assinado_em?: string | null;
+  /** Relatório de execução assinado: marcações do Comercial (undefined = sem a migração). */
+  enviado_cliente_em?: string | null; enviado_cliente_por?: string | null;
+  enviado_impressao_em?: string | null; enviado_impressao_por?: string | null;
 }
 interface MembroEquipe { id: string; nome: string }
 interface Agendamento {
@@ -215,6 +219,7 @@ export default function InspecaoDetalhePage() {
   const [historico, setHistorico] = useState<Historico[]>([]);
   const [coletas, setColetas] = useState<Coleta[]>([]);
   const [relatorios, setRelatorios] = useState<Relatorio[]>([]);
+  const [marcandoEnvio, setMarcandoEnvio] = useState<string | null>(null);
   const [agendamentos, setAgendamentos] = useState<Agendamento[]>([]);
   const [perfil, setPerfil] = useState<string | null>(null);
   const [funcao, setFuncao] = useState<string | null>(null);
@@ -1288,6 +1293,25 @@ export default function InspecaoDetalhePage() {
     }
   }
 
+  /** Marca/desmarca "Enviado ao cliente" ou "Enviado para impressão" na
+   *  versão assinada do relatório de execução (vale com a OS encerrada). */
+  async function marcarEnvio(rel: Relatorio, marca: MarcaEnvio, marcado: boolean) {
+    setMarcandoEnvio(`${rel.id}:${marca}`);
+    setErroRelatorio(null);
+    try {
+      const res = await fetch(`/api/relatorios/${rel.id}/envio`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ marca, marcado }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setErroRelatorio(data?.erro || "Falha ao marcar o envio."); return; }
+      setRelatorios((lista) => lista.map((x) => (x.id === rel.id ? { ...x, ...data.relatorio } : x)));
+    } catch {
+      setErroRelatorio("Sem conexão — tente novamente quando estiver online.");
+    } finally {
+      setMarcandoEnvio(null);
+    }
+  }
+
   /** Sobe o arquivo direto ao storage (URL assinada) e registra. A versão é
    *  decidida pela API; o tipo é o da fase. Devolve o erro em vez de só
    *  mostrar — o formulário de geração e o diálogo de envio o exibem. */
@@ -2306,6 +2330,25 @@ export default function InspecaoDetalhePage() {
                   {r.status === "assinado" && (
                     <div className="detalhe" style={{ margin: 0 }}>
                       Versão assinada enviada{r.assinado_por ? ` por ${nomeDe(r.assinado_por)}` : ""}{r.assinado_em ? ` em ${formatar(r.assinado_em)}` : ""} — é o documento final.
+                    </div>
+                  )}
+                  {r.status === "assinado" && r.tipo === "execucao" && r.enviado_cliente_em !== undefined && (
+                    <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 4 }}>
+                      {(["cliente", "impressao"] as MarcaEnvio[]).map((m) => {
+                        const em = m === "cliente" ? r.enviado_cliente_em : r.enviado_impressao_em;
+                        const por = m === "cliente" ? r.enviado_cliente_por : r.enviado_impressao_por;
+                        return (
+                          <label key={m} style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13 }}>
+                            <input type="checkbox" checked={!!em}
+                              disabled={!PERFIS_MARCAR_ENVIO.includes(perfil || "") || marcandoEnvio === `${r.id}:${m}`}
+                              onChange={(e) => marcarEnvio(r, m, e.target.checked)} />
+                            <span>
+                              <strong>{ROTULO_MARCA[m]}</strong>
+                              <span className="detalhe">{em ? ` — ${formatar(em)}${por ? ` por ${nomeDe(por)}` : ""}` : " — pendente"}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

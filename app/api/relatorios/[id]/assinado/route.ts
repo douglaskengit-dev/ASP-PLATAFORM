@@ -10,6 +10,7 @@ import {
 } from "@/lib/validacao";
 
 import { garantirOsAberta } from "@/lib/asp/os-encerrada";
+import { avisarRelatorioPronto } from "@/lib/asp/relatorio-envio-api";
 
 export const runtime = "nodejs";
 
@@ -107,5 +108,20 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     motivo: trocou ? `Trocou a versão assinada do ${rotulo} (a anterior foi apagada).` : `Versão assinada do ${rotulo}.`,
     relatorio_id: rel.id, autor: profile.id, chave_idempotencia: chaveValida,
   });
-  return NextResponse.json({ ok: true, relatorio: data, trocou: !!trocou });
+  // Relatório de execução pronto: avisa o Comercial (sino + celular). Uma
+  // troca recomeça as marcações de envio (o arquivo é outro).
+  let avisados = 0;
+  if (rel.tipo === "execucao") {
+    if (trocou && (rel.enviado_cliente_em || rel.enviado_impressao_em)) {
+      await admin.from("gp_relatorios").update({ enviado_cliente_em: null, enviado_cliente_por: null, enviado_impressao_em: null, enviado_impressao_por: null }).eq("id", rel.id);
+      Object.assign(data, { enviado_cliente_em: null, enviado_cliente_por: null, enviado_impressao_em: null, enviado_impressao_por: null });
+    }
+    try {
+      avisados = await avisarRelatorioPronto({
+        inspecaoId: info.id, relatorioId: rel.id, versao: rel.versao, autorId: profile.id, trocou: !!trocou,
+        cliente: info.cadastro.cliente, tag: info.cadastro.tag, codigoProjeto: info.cadastro.codigoProjeto,
+      });
+    } catch { /* o aviso é complementar: a versão assinada já foi registrada */ }
+  }
+  return NextResponse.json({ ok: true, relatorio: data, trocou: !!trocou, avisados });
 }
