@@ -3,6 +3,7 @@ import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
 import { baixarArquivo, removerArquivos, respostaArquivo, uploadArquivo } from "@/lib/processos/arquivos";
 import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { ehSituacaoProposta, hojeBrasil, podeUsarCrm, validarArquivoProposta, validarProposta } from "@/lib/validacao";
+import { propostaAcompanhaVersao } from "@/lib/propostas/sincronizar";
 
 export const runtime = "nodejs";
 
@@ -148,23 +149,42 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (versao.situacao === undefined) return NextResponse.json({ erro: MSG_MIGRACAO_SITUACAO }, { status: 409 });
   if (versao.situacao === situacao) return NextResponse.json({ ok: true });
 
+  // Só uma versão aceita: a anterior volta para "enviada". Guardada para
+  // voltar a ser aceita se a troca falhar (a oportunidade não fica sem nenhuma).
+  let anteriores: { id: string; situacao_em: string | null; situacao_por: string | null }[] = [];
   if (situacao === "aceita") {
-    const { error } = await supabase.from("gp_processo_propostas").update({ situacao: "enviada", situacao_em: null, situacao_por: null })
-      .eq("processo_id", params.id).eq("situacao", "aceita");
+    const { data: ant, error } = await supabase.from("gp_processo_propostas").update({ situacao: "enviada", situacao_em: null, situacao_por: null })
+      .eq("processo_id", params.id).eq("situacao", "aceita").neq("id", id).select("id, situacao_em, situacao_por");
     if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+    anteriores = (ant || []) as any[];
   }
+  const restaurar = async () => {
+    for (const x of anteriores) {
+      await supabase.from("gp_processo_propostas").update({ situacao: "aceita", situacao_em: x.situacao_em, situacao_por: x.situacao_por }).eq("id", x.id);
+    }
+  };
   const enviada = situacao === "enviada";
+  const dia = hojeBrasil();
   const { data: feito, error } = await supabase.from("gp_processo_propostas")
-    .update({ situacao, situacao_em: enviada ? null : hojeBrasil(), situacao_por: enviada ? null : profile.id })
+    .update({ situacao, situacao_em: enviada ? null : dia, situacao_por: enviada ? null : profile.id })
     .eq("id", id).select("id");
-  if (error && (error as any).code === "23505") return NextResponse.json({ erro: "Outra versão foi aceita ao mesmo tempo. Atualize a tela." }, { status: 409 });
-  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
-  if (!feito?.length) return NextResponse.json({ erro: MSG_MIGRACAO_SITUACAO }, { status: 409 });
+  if (error || !feito?.length) {
+    await restaurar();
+    if (error && (error as any).code === "23505") return NextResponse.json({ erro: "Outra versão foi aceita ao mesmo tempo. Atualize a tela." }, { status: 409 });
+    if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+    return NextResponse.json({ erro: MSG_MIGRACAO_SITUACAO }, { status: 409 });
+  }
 
   if (situacao === "aceita" && versao.valor != null) {
     await supabase.from("gp_processos").update({ valor: versao.valor, updated_at: new Date().toISOString() }).eq("id", params.id);
   }
-  return NextResponse.json({ ok: true });
+  // A proposta calculada ligada acompanha (e a que deixou de ser aceita volta para enviada).
+  const origem = { aceita: "Versão marcada como aceita no Follow-up", recusada: "Versão marcada como recusada no Follow-up", enviada: "Resposta desfeita no Follow-up" }[situacao as "aceita" | "recusada" | "enviada"];
+  const avisos = [
+    await propostaAcompanhaVersao({ versaoId: id, situacao: situacao as "aceita" | "recusada" | "enviada", dia, autorId: profile.id, origem }),
+    ...(await Promise.all(anteriores.map((x) => propostaAcompanhaVersao({ versaoId: x.id, situacao: "enviada", dia, autorId: profile.id, origem: "Outra versão foi aceita no Follow-up" })))),
+  ].filter(Boolean);
+  return NextResponse.json({ ok: true, ...(avisos.length ? { aviso: avisos.join(" ") } : {}) });
 }
 
 /** Apaga uma versão (?proposta=<id>): o autor ou um administrador. Se era a

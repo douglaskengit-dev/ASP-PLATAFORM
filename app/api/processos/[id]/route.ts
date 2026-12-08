@@ -32,6 +32,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const supabase = getSupabaseRouteClient();
   // Temperatura: evento no histórico quando a escolha muda ou vem observação.
   const mexeTemp = "temperatura" in v.colunas || "probabilidade" in v.colunas;
+  /** Versão lida quando o histórico é reescrito (outra gravação no meio perderia um evento). */
+  let versaoLida: string | null = null;
   if (mexeTemp || obsTemp) {
     const { data: atual } = await supabase.from("gp_processos").select("*").eq("id", params.id).maybeSingle();
     if (!atual) return NextResponse.json({ erro: "Oportunidade não encontrada." }, { status: 404 });
@@ -43,6 +45,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const mudou = antes.temperatura !== depois.temperatura || antes.probabilidade !== depois.probabilidade;
     if (mudou || obsTemp) {
       const historico = Array.isArray(atual.historico_etapas) ? atual.historico_etapas : [];
+      versaoLida = atual.updated_at;
       v.colunas.historico_etapas = [...historico, {
         evento: "temperatura", ...depois, anterior: mudou ? antes : null, observacao: obsTemp || null,
         data: hoje, alterado_em: new Date().toISOString(), alterado_por: profile.id,
@@ -57,12 +60,11 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     const { data: atual } = await supabase.from("gp_processos").select("orgao_id").eq("id", params.id).maybeSingle();
     if (atual && atual.orgao_id !== v.colunas.orgao_id) v.colunas.contato_id = null;
   }
-  const salvar = () => supabase
-    .from("gp_processos")
-    .update({ ...v.colunas, updated_at: new Date().toISOString() })
-    .eq("id", params.id)
-    .select("id")
-    .maybeSingle();
+  const salvar = () => {
+    let q = supabase.from("gp_processos").update({ ...v.colunas, updated_at: new Date().toISOString() }).eq("id", params.id);
+    if (versaoLida) q = q.eq("updated_at", versaoLida);
+    return q.select("id").maybeSingle();
+  };
   let { data, error } = await salvar();
   if (error && faltaColunaProcedimento(error)) {
     delete v.colunas.procedimento_id;
@@ -76,6 +78,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   }
   if (error && faltaMigracaoCrm(error)) return NextResponse.json({ erro: MSG_MIGRACAO_CRM }, { status: 409 });
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!data && versaoLida) return NextResponse.json({ erro: "Outra pessoa alterou a oportunidade ao mesmo tempo. Atualize a tela e tente de novo." }, { status: 409 });
   if (!data) return NextResponse.json({ erro: "Oportunidade não encontrada." }, { status: 404 });
 
   return NextResponse.json({ ok: true });

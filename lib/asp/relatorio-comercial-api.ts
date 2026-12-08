@@ -71,9 +71,10 @@ export async function carregarRelatorioComercial(admin: SupabaseClient, hoje = h
   // Histórico das propostas em rascunho que já pediram aprovação (devolvidas).
   const rascunhos = propostas.filter((p: any) => p.situacao === "rascunho" && p.aprovacao_pedida_em).map((p: any) => p.id as string);
   const hist = await emLotes(rascunhos, async (lote) => {
-    const { data } = await admin.from("gp_proposta_historico").select("proposta_id, de, para, motivo, em").in("proposta_id", lote);
+    const { data } = await admin.from("gp_proposta_historico").select("proposta_id, de, para, motivo, em, por").in("proposta_id", lote);
     return data || [];
   });
+  const gestores = new Set(usuarios.filter((u: any) => u.perfil === "gerencia" || u.perfil === "admin").map((u: any) => u.id as string));
   const histPor = new Map<string, any[]>();
   for (const h of hist) histPor.set(h.proposta_id, [...(histPor.get(h.proposta_id) || []), h]);
 
@@ -113,7 +114,7 @@ export async function carregarRelatorioComercial(admin: SupabaseClient, hoje = h
       numero_revisao: Number(p.numero_revisao) || 1, criado_por: p.criado_por || null, aprovado_dia: dia(p.aprovado_em),
       enviada_em: p.enviada_em || null, validade_dias: p.validade_dias == null ? null : Number(p.validade_dias),
       processo_versao_id: p.processo_versao_id || null,
-      devolvida: devolucaoDaProposta(p.situacao, histPor.get(p.id) || [], (ts) => dia(ts) || ts.slice(0, 10)),
+      devolvida: devolucaoDaProposta(p.situacao, histPor.get(p.id) || [], (ts) => dia(ts) || ts.slice(0, 10), (por) => gestores.has(por || "")),
     })),
     questionarios: questionarios.map((q: any) => ({
       id: q.id, orgao_id: q.orgao_id, processo_id: q.processo_id || null, tipo: q.tipo, situacao: q.situacao,

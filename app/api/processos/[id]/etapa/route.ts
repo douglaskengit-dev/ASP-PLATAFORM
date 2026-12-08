@@ -58,9 +58,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const mudanca: Record<string, unknown> = { etapa, historico_etapas: [...historico, ...novos], updated_at: agora };
   if (fechada) Object.assign(mudanca, { resultado: "aberta", resultado_em: null, motivo_perda: null, motivo_perda_detalhe: null });
 
-  const { data, error } = await supabase.from("gp_processos").update(mudanca).eq("id", params.id).select("id").maybeSingle();
-  if (error || !data) {
-    return NextResponse.json({ erro: error?.message || "Oportunidade não encontrada." }, { status: 404 });
-  }
+  // Só grava se ninguém mudou a oportunidade desde a leitura (o histórico é reescrito inteiro).
+  const { data, error } = await supabase.from("gp_processos").update(mudanca).eq("id", params.id).eq("updated_at", atual.updated_at).select("id").maybeSingle();
+  if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ erro: "Outra pessoa alterou a oportunidade ao mesmo tempo. Atualize a tela e tente de novo." }, { status: 409 });
   return NextResponse.json({ ok: true, etapa, nome: ETAPAS_FLUXO[etapa].nome, dataAutenticacao, reaberta: fechada });
 }

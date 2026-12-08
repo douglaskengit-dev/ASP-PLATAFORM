@@ -181,6 +181,11 @@ test("devolvida pela Gerência: última passagem em_aprovacao → rascunho", () 
   assert.equal(RC.devolucaoDaProposta("em_aprovacao", h), null);
   assert.equal(RC.devolucaoDaProposta("rascunho", [...h, { de: "em_aprovacao", para: "rascunho", motivo: null, em: "2026-11-01T00:00:00Z" }]).motivo, "Rever horas");
   assert.equal(RC.devolucaoDaProposta("rascunho", [h[0]]), null);
+  // "Voltar para rascunho" pelo próprio Comercial (sem motivo, ou feito por quem não é gestor) não é devolução.
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], motivo: null }]), null);
+  const gestor = (por) => por === "ger";
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ana" }], undefined, gestor), null);
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ger" }], undefined, gestor).motivo, "Rever horas");
 });
 
 test("frequência de contato: validação e na oportunidade", () => {

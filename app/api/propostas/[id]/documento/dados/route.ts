@@ -79,8 +79,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const dados = normalizarDados(corpo.dados);
   // Gravado pela chave de serviço (a proteção do banco só deixa o Comercial
   // alterar rascunho); só os dados do documento, na mesma situação lida.
+  // Não muda atualizado_em: ele é a versão do cálculo (preço/margem) que a
+  // tela confere ao salvar e ao aprovar — o texto do documento não conta.
   const { data, error: eUp } = await getSupabaseAdmin().from("gp_propostas")
-    .update({ documento_dados: dados, atualizado_por: profile.id, atualizado_em: new Date().toISOString() })
+    .update({ documento_dados: dados })
     .eq("id", p.id).eq("situacao", p.situacao).select("id");
   if (eUp) return NextResponse.json({ erro: eUp.message }, { status: 500 });
   if (!data?.length) return NextResponse.json({ erro: "A proposta mudou enquanto você trabalhava. Atualize a tela." }, { status: 409 });
