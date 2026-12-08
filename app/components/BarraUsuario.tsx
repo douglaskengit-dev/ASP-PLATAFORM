@@ -18,7 +18,8 @@ import AdminUsuariosConteudo from "./AdminUsuariosConteudo";
 import { corPerfil, NOMES_PERFIL, textoAvatarPerfil } from "@/lib/perfil";
 import { hrefDashboard } from "@/lib/asp/dashboard-acesso";
 import { podeUsarCrm } from "@/lib/validacao/crm";
-import { podeVerPrecificacao } from "@/lib/validacao/precificacao";
+import { podeVerPrecificacaoUsuario } from "@/lib/asp/permissoes";
+import { carregarPermissoesFuncao } from "@/lib/asp/funcoes";
 
 type ModalId = "orgaos" | "historico" | "perfil" | "admin" | null;
 type TipoPerfil = "admin" | "editor" | "visualizador" | null;
@@ -43,6 +44,8 @@ export default function BarraUsuario() {
   const [email, setEmail] = useState<string | null>(null);
   const [nome, setNome] = useState<string | null>(null);
   const [tipoPerfil, setTipoPerfil] = useState<TipoPerfil>(null);
+  /** Precificação no menu: pelo perfil ou pela marca da função. */
+  const [verPrecificacao, setVerPrecificacao] = useState(false);
   const [ehAdmin, setEhAdmin] = useState(false);
   const [modalAberto, setModalAberto] = useState<ModalId>(null);
   const [menuAberto, setMenuAberto] = useState(false);
@@ -59,13 +62,16 @@ export default function BarraUsuario() {
       if (data.user) {
         const { data: perfil } = await supabase
           .from("gp_profiles")
-          .select("perfil, nome_completo")
+          .select("perfil, nome_completo, funcao")
           .eq("id", data.user.id)
           .single();
+        const permissoesFuncao = perfil?.funcao ? await carregarPermissoesFuncao(supabase, perfil.funcao) : null;
+        setVerPrecificacao(podeVerPrecificacaoUsuario({ perfil: perfil?.perfil, funcao: perfil?.funcao, permissoesFuncao }));
         setEhAdmin(perfil?.perfil === "admin");
         setNome(perfil?.nome_completo || null);
         setTipoPerfil((perfil?.perfil as TipoPerfil) || null);
       } else {
+        setVerPrecificacao(false);
         setEhAdmin(false);
         setNome(null);
         setTipoPerfil(null);
@@ -196,7 +202,7 @@ export default function BarraUsuario() {
     { href: "/projetos", rotulo: "Projetos" },
     { href: "/arquivos", rotulo: "Arquivos" },
     { href: "/catalogo", rotulo: "Catálogo" },
-    ...(podeVerPrecificacao(tipoPerfil) ? [{ href: "/precificacao", rotulo: "Precificação" }] : []),
+    ...(verPrecificacao ? [{ href: "/precificacao", rotulo: "Precificação" }] : []),
     { href: "/lixeira", rotulo: "Lixeira" },
   ];
 

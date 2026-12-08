@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
 import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
-import { podeEditarPrecificacao, podeVerPrecificacao, validarAlteracoesPrecificacao } from "@/lib/validacao";
+import { validarAlteracoesPrecificacao } from "@/lib/validacao";
+import { podeEditarPrecificacaoUsuario, podeVerPrecificacaoUsuario } from "@/lib/asp/permissoes";
 
 export const runtime = "nodejs";
 
@@ -12,7 +13,7 @@ const MSG_MIGRACAO =
 export async function GET() {
   const profile = await getProfileAtual();
   if (!profile) return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
-  if (!podeVerPrecificacao(profile.perfil)) return NextResponse.json({ erro: "A precificação é da Administração, da Gerência e do Comercial." }, { status: 403 });
+  if (!podeVerPrecificacaoUsuario(profile)) return NextResponse.json({ erro: "Sem acesso à precificação. Peça ao administrador para marcar “Ver a precificação” na sua função." }, { status: 403 });
   const supabase = getSupabaseRouteClient();
   const { data, error } = await supabase.from("gp_precificacao_parametros")
     .select("*, autor:gp_profiles!gp_precificacao_parametros_atualizado_por_fkey(nome_completo)")
@@ -24,7 +25,7 @@ export async function GET() {
     .order("alterado_em", { ascending: false }).limit(60);
   return NextResponse.json({
     ok: true,
-    podeEditar: podeEditarPrecificacao(profile.perfil),
+    podeEditar: podeEditarPrecificacaoUsuario(profile),
     parametros: (data || []).map((p: any) => ({
       chave: p.chave, grupo: p.grupo, rotulo: p.rotulo, valor: Number(p.valor), unidade: p.unidade,
       referencia: p.referencia, ordem: p.ordem, confirmado: !!p.confirmado, atualizado_em: p.atualizado_em,
@@ -42,7 +43,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   const profile = await getProfileAtual();
   if (!profile) return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
-  if (!podeEditarPrecificacao(profile.perfil)) return NextResponse.json({ erro: "Só Administração e Gerência alteram a precificação." }, { status: 403 });
+  if (!podeEditarPrecificacaoUsuario(profile)) return NextResponse.json({ erro: "Sem permissão para alterar a precificação. Peça ao administrador para marcar “Alterar a precificação” na sua função." }, { status: 403 });
   const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const supabase = getSupabaseRouteClient();
   const { data: atuais, error: eLer } = await supabase.from("gp_precificacao_parametros").select("chave, unidade");

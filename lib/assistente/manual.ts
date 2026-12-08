@@ -464,6 +464,8 @@ Proteções: e-mail não se repete; você não pode rebaixar, desativar ou exclu
 - Registrar medições / batimetria — Criar e editar coletas
 - Registrar coleta de fotos — Enviar fotos e preencher pH e cloro
 - Preparar RDO — Criar e editar RDOs e gerar o .docx
+- Ver a precificação — Abrir Precificação no menu e consultar a tabela de preços e o histórico (Administrador, Gerência e Comercial já têm)
+- Alterar a precificação — Alterar e confirmar os valores da tabela de preços; inclui ver (Administrador e Gerência já têm)
 
 Administrador e Gerência (e Operações, nas três últimas) já têm esses direitos pelo perfil.
 

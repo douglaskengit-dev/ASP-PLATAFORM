@@ -9,6 +9,7 @@
  * Sem `permissoesFuncao` a função NÃO dá direito nenhum (falha fechada) —
  * a API sempre confere de novo. */
 import type { ChavePermissaoFuncao, PermissoesFuncao } from "@/lib/validacao/funcao";
+import { PERFIS_EDITAM_PRECIFICACAO, PERFIS_VEEM_PRECIFICACAO } from "@/lib/validacao/precificacao";
 
 export interface PerfilLike {
   perfil?: string | null;
@@ -33,6 +34,8 @@ export const PERFIS_COM_DIREITO: Record<Exclude<ChavePermissaoFuncao, "lideranca
   pode_registrar_medicao: ["admin", "operacoes", "gerencia"],
   pode_registrar_fotos: ["admin", "operacoes", "gerencia"],
   pode_preparar_rdo: ["admin", "operacoes", "gerencia"],
+  pode_ver_precificacao: PERFIS_VEEM_PRECIFICACAO,
+  pode_editar_precificacao: PERFIS_EDITAM_PRECIFICACAO,
 };
 
 function porPerfil(profile: PerfilLike, chave: keyof typeof PERFIS_COM_DIREITO): boolean {
@@ -89,4 +92,21 @@ export function podeRegistrarFotos(profile: PerfilLike | null): boolean {
 export function podePrepararRdo(profile: PerfilLike | null): boolean {
   if (!profile) return false;
   return porPerfil(profile, "pode_preparar_rdo") || funcaoPermite(profile, "pode_preparar_rdo");
+}
+
+// ── Precificação (tabela de preços) ─────────────────────────────────────────
+
+/** Alterar e confirmar os valores: Admin e Gerência (por área) ou a função
+ * com "Alterar a precificação". */
+export function podeEditarPrecificacaoUsuario(profile: PerfilLike | null): boolean {
+  if (!profile) return false;
+  return porPerfil(profile, "pode_editar_precificacao") || funcaoPermite(profile, "pode_editar_precificacao");
+}
+
+/** Consultar: Admin, Gerência e Comercial (por área) ou a função com "Ver a
+ * precificação" ou "Alterar a precificação" (quem altera também vê). */
+export function podeVerPrecificacaoUsuario(profile: PerfilLike | null): boolean {
+  if (!profile) return false;
+  return porPerfil(profile, "pode_ver_precificacao") || funcaoPermite(profile, "pode_ver_precificacao")
+    || podeEditarPrecificacaoUsuario(profile);
 }

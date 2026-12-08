@@ -18,7 +18,8 @@
     "teste:proposta-envio": "node scripts/testar-proposta-envio.js",
     "teste:relatorio-envio": "node scripts/testar-relatorio-envio.js",
     "teste:relatorio-comercial": "node scripts/testar-relatorio-comercial.js",
-    "teste:integridade-propostas": "node scripts/testar-integridade-propostas.js"
+    "teste:integridade-propostas": "node scripts/testar-integridade-propostas.js",
+    "teste:permissoes-precificacao": "node scripts/testar-permissoes-precificacao.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
