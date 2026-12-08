@@ -284,7 +284,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <p className="detalhe" style={{ margin: "0 0 10px" }}>
             Fretes: valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da Mobilização, com impostos e margem.
             Com mais de uma mobilização, os custos da equipe (dias de viagem, transporte da equipe e o frete aéreo, estadia e alimentação) entram
-            uma vez por mobilização; o frete de caminhão e o munck, uma vez só.
+            uma vez por mobilização; a integração, o frete de caminhão, o munck e a empilhadeira, uma vez só.
             {res.fretesPendentes.length > 0 && <> Sem os três preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>

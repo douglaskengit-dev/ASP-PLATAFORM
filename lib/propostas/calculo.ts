@@ -28,11 +28,12 @@ export interface CustoExtra { descricao: string; valor: number }
  *  Mobilizações: a 1ª cobra tudo; cada uma a mais cobra de novo só a equipe
  *  (dias de viagem, transporte da equipe — inclusive o frete aéreo — e
  *  estadia/alimentação). Frete de caminhão e munck entram uma vez. */
-export interface Fretes { caminhao?: number | null; munck?: number | null; aereo?: number | null; mobilizacoes?: number }
-export type ChaveFrete = "caminhao" | "munck" | "aereo";
+export interface Fretes { caminhao?: number | null; munck?: number | null; empilhadeira?: number | null; aereo?: number | null; mobilizacoes?: number }
+export type ChaveFrete = "caminhao" | "munck" | "empilhadeira" | "aereo";
 export const FRETES: { chave: ChaveFrete; rotulo: string; ajuda: string }[] = [
   { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, ida e volta (uma vez na proposta)" },
   { chave: "munck", rotulo: "Caminhão munck", ajuda: "Carga/descarga dos equipamentos, ida e volta (uma vez na proposta)" },
+  { chave: "empilhadeira", rotulo: "Empilhadeira", ajuda: "Movimentação dos equipamentos, ida e volta (uma vez na proposta)" },
   { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, ida e volta (por mobilização)" },
 ];
 export const LIMITE_MOBILIZACOES = 10;
@@ -618,17 +619,25 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const avisosMob: string[] = [];
     const nMob = mobilizacoesDe(a.fretes);
     const vAereo = valorFrete(a.fretes, "aereo"), vCaminhao = valorFrete(a.fretes, "caminhao"), vMunck = valorFrete(a.fretes, "munck");
-    if (fx.aereo) {
-      // Sem o frete aéreo informado, estima pela tabela até o Comercial preencher.
-      if (vAereo == null && nViagem) custos.push(linha("transporte", `Aéreo ida e volta, estimativa (${nViagem} pessoa(s))`, nViagem, "pessoa", p.custo_aereo ?? 0));
-      if (vAereo === 0) avisosMob.push("Distância acima do limite aéreo, mas o frete aéreo está R$ 0: confira.");
-      custos.push(linha("transporte", "Translado aeroporto", 1, "viagem", p.custo_translado ?? 0));
-    } else if (nViagem) {
+    const vEmpilhadeira = valorFrete(a.fretes, "empilhadeira");
+    // Como na planilha (coluna MOB./DESMOB.): nos dias de viagem a equipe tem
+    // veículo, hotel, comunicação e refeições; na aérea, translado ida e volta.
+    if (nViagem) {
       const v = veiculos(nViagem);
-      custos.push(linha("transporte", `Veículo (${v})`, v * dias, "dia", p.custo_veiculo ?? 0));
-      custos.push(linha("transporte", "Combustível de viagem", v * dias, "dia", p.custo_combustivel_viagem ?? 0));
+      if (fx.aereo) {
+        // Sem o frete aéreo informado, estima pela tabela até o Comercial preencher.
+        if (vAereo == null) custos.push(linha("transporte", `Aéreo ida e volta, estimativa (${nViagem} pessoa(s))`, nViagem, "pessoa", p.custo_aereo ?? 0));
+        if (vAereo === 0) avisosMob.push("Distância acima do limite aéreo, mas o frete aéreo está R$ 0: confira.");
+        custos.push(linha("transporte", "Translado aeroporto (ida e volta)", 2, "trecho", p.custo_translado ?? 0));
+        custos.push(linha("transporte", `Veículo no destino (${v})`, v * dias, "dia", p.custo_veiculo ?? 0));
+      } else {
+        custos.push(linha("transporte", `Veículo (${v})`, v * dias, "dia", p.custo_veiculo ?? 0));
+        custos.push(linha("transporte", "Combustível de viagem", v * dias, "dia", p.custo_combustivel_viagem ?? 0));
+      }
+      custos.push(linha("estadia", `Hotel em viagem (${nViagem} pessoa(s))`, nViagem * dias, "diária", p.custo_hotel ?? 0));
+      custos.push(linha("estadia", `Comunicação em viagem (${nViagem} pessoa(s))`, nViagem * dias, "dia", p.custo_comunicacao ?? 0));
+      custos.push(linha("estadia", `Refeições em viagem (${nViagem} pessoa(s))`, nViagem * dias, "dia", p.custo_refeicao ?? 0));
     }
-    if (nViagem) custos.push(linha("estadia", `Refeições em viagem (${nViagem} pessoa(s))`, nViagem * dias, "dia", p.custo_refeicao ?? 0));
     if (vAereo) {
       custos.push(linha("transporte", `Frete aéreo: passagens da equipe, ida e volta (${nViagem} pessoa(s))`, 1, "viagem", vAereo));
       if (!fx.aereo) avisosMob.push("Frete aéreo informado, mas a distância indica viagem rodoviária (o veículo continua no custo): confira.");
@@ -645,7 +654,6 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const diAjNovo = a.diasIntegracao != null && Number.isFinite(a.diasIntegracao) ? Math.max(0, a.diasIntegracao) : null;
     const diAj = diAjNovo ?? aplicarAjuste(legado).dias;
     const diasI = diAj ?? dInt;
-    for (const c of custosCampo(p, equipeViagem, diasI)) custos.push({ ...c, descricao: `Integração: ${c.descricao}` });
     if (intEstimada) avisosMob.push("Duração da integração não informada: considerado 1 dia.");
 
     // Mais de uma mobilização: a equipe viaja de novo (a quantidade multiplica).
@@ -653,9 +661,12 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       const c = custos[k];
       custos[k] = linha(c.grupo, `${c.descricao} × ${nMob} mobilizações`, r2(c.qtd * nMob), c.unidade, c.unitario);
     }
+    // Integração: uma vez na proposta (como na planilha), com a equipe em campo.
+    for (const c of custosCampo(p, equipeViagem, diasI)) custos.push({ ...c, descricao: `Integração: ${c.descricao}` });
     // Transporte dos equipamentos: uma vez na proposta.
     if (vCaminhao) custos.push(linha("transporte", "Frete de caminhão (equipamentos, ida e volta)", 1, "viagem", vCaminhao));
     if (vMunck) custos.push(linha("equipamentos", "Caminhão munck (ida e volta)", 1, "viagem", vMunck));
+    if (vEmpilhadeira) custos.push(linha("equipamentos", "Empilhadeira (ida e volta)", 1, "viagem", vEmpilhadeira));
     for (const f of FRETES) if (valorFrete(a.fretes, f.chave) == null) avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
     for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
@@ -663,7 +674,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`,
       dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe os dias se for preciso)",
       nMob > 1
-        ? `${nMob} mobilizações: custos da equipe (dias de viagem, integração, transporte e estadia) × ${nMob}; frete de caminhão e munck uma vez`
+        ? `${nMob} mobilizações: custos da equipe (dias de viagem, transporte, estadia e alimentação) × ${nMob}; integração, caminhão, munck e empilhadeira uma vez`
         : "Uma mobilização: todos os custos uma vez"];
     const just = a.justificativa || legado.justificativa;
     if (dAj != null && dAj !== fx.dias) memoria.push(`Viagem ajustada pelo Comercial para ${fmt(dAj)} dia(s)${just ? `: ${just}` : ""}`);

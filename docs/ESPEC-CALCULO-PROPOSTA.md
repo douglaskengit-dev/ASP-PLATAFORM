@@ -118,7 +118,7 @@ tabela depois não altera propostas já emitidas.
 | | Técnico de VDT (terceiro, c/ impostos) | 1.846,15 | R$/dia |
 | Mobilização | Engenheiro sênior / engenheiro / técnico / auxiliar (dia de viagem) | 1.600 / 900 / 600 / 300 | R$/dia |
 | Transporte da equipe | Aéreo doméstico (ida e volta) | 1.200 – 1.500 | R$/pessoa |
-| | Translado aeroporto | 200 | R$ |
+| | Translado aeroporto (por trecho; ida e volta = 2) | 200 | R$/trecho |
 | | Aluguel de veículo | 300 – 500 | R$/dia |
 | | Combustível de viagem / na obra | 80 – 150 / 50 | R$/dia |
 | Estadia | Hotel | 300 | R$/pessoa/dia |
@@ -301,7 +301,7 @@ onde a especificação deixava em aberto, todas ajustáveis:
 | Horas por dia | O horário do cliente quando for **menor** que o padrão (6 h); horário maior não aumenta o rendimento da bomba. |
 | Itens por questionário | Água: inspeção (visual / batimetria / costado), limpeza e UT de fundo em itens separados. Produto: visual + UT juntos, limpeza de costado. Torre: fase 1 e fase 2 (a fase 2 entra **opcional**, "valor revisado após a batimetria"). Dutos: um item por trecho. Pig: limpeza, dummy e inspeção VDT. |
 | Veículos | 1 veículo a cada 4 pessoas. |
-| Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Aéreo: translado + passagens (o Comercial informa o frete aéreo; em branco, estimativa por pessoa pela tabela); rodoviária: veículo + combustível de viagem. Refeições nos dias de viagem. Fretes informados pelo Comercial em cada proposta (R$ total, ida e volta; obrigatórios para aprovar e enviar, 0 se não houver). Nº de mobilizações (padrão 1): a 1ª cobra tudo; cada uma a mais cobra de novo só a equipe (dias de viagem, transporte da equipe e frete aéreo, estadia e alimentação); frete de caminhão e munck uma vez: frete de caminhão, caminhão munck e frete aéreo. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
+| Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Como a coluna MOB./DESMOB. da planilha 55MG26: diárias de viagem; aérea: passagens (frete aéreo informado pelo Comercial; em branco, estimativa por pessoa), translado ida e volta (2 trechos) e veículo no destino; rodoviária: veículo + combustível de viagem; nos dias de viagem, hotel, comunicação e refeições. Fretes informados pelo Comercial em cada proposta (R$ total, ida e volta; obrigatórios para aprovar e enviar, 0 se não houver): frete de caminhão, caminhão munck, empilhadeira e frete aéreo. Nº de mobilizações (padrão 1): a 1ª cobra tudo; cada uma a mais cobra de novo só a equipe (diárias de viagem, transporte da equipe e frete aéreo, hotel, comunicação e refeições); integração, caminhão, munck e empilhadeira uma vez. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
 | Integração | O maior número de dias entre os questionários; "sim" sem duração = 1 dia, estimado. |
 | Custos por obra | Rádios e relatório no primeiro item obrigatório; banheiro químico, bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. |
 | Ajustes | Dias, equipe, margem do item e custos extras exigem justificativa. Opcional, paralelo, robô e remover não exigem. |
