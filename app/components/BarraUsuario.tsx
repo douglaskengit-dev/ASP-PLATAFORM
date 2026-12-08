@@ -47,6 +47,8 @@ export default function BarraUsuario() {
   const [verPrecificacao, setVerPrecificacao] = useState(false);
   const [ehAdmin, setEhAdmin] = useState(false);
   const [modalAberto, setModalAberto] = useState<ModalId>(null);
+  // Administração de usuários com algo não salvo: fechar o modal pede confirmação.
+  const [adminAlterado, setAdminAlterado] = useState(false);
   const [menuAberto, setMenuAberto] = useState(false);
   const barraRef = useRef<HTMLElement>(null);
   const botaoMenuRef = useRef<HTMLButtonElement>(null);
@@ -361,8 +363,8 @@ export default function BarraUsuario() {
         </Modal>
       )}
       {modalAberto === "admin" && ehAdmin && (
-        <Modal titulo="Administração de usuários" onFechar={() => setModalAberto(null)}>
-          <AdminUsuariosConteudo />
+        <Modal titulo="Administração de usuários" onFechar={() => setModalAberto(null)} alterado={adminAlterado}>
+          <AdminUsuariosConteudo onAlterado={setAdminAlterado} />
         </Modal>
       )}
       {modalAberto === "perfil" && (

@@ -169,7 +169,10 @@ function textoRemocao(ag: any): string {
   return t;
 }
 
-export default function AdminUsuariosConteudo() {
+/** `onAlterado`: avisa quem abriu (o modal do menu) se há algo digitado e não
+ *  salvo — nome em edição, novo usuário, funções ou permissões —, para o
+ *  modal pedir confirmação antes de fechar. */
+export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (alterado: boolean) => void } = {}) {
   const [carregando, setCarregando] = useState(true);
   const [autorizado, setAutorizado] = useState<boolean | null>(null);
   const [meuId, setMeuId] = useState<string | null>(null);
@@ -223,6 +226,11 @@ export default function AdminUsuariosConteudo() {
   // Desativar (modal de confirmação com os agendamentos afetados).
   const [desativar, setDesativar] = useState<{ u: Profile; agendamentos: AgendamentoAfetado[] | null; erro: string | null } | null>(null);
   const [desativando, setDesativando] = useState(false);
+  // Mudar a Área pede confirmação (um clique errado no select não muda o acesso).
+  const [mudarArea, setMudarArea] = useState<{ u: Profile; novo: string } | null>(null);
+  const [excluir, setExcluir] = useState<Profile | null>(null);
+  const [excluindo, setExcluindo] = useState(false);
+  const [pendentesFuncoes, setPendentesFuncoes] = useState(0);
 
   // D31: filtros da lista de usuários cadastrados + paginação "ver mais".
   const [filtroNome, setFiltroNome] = useState("");
@@ -519,8 +527,17 @@ export default function AdminUsuariosConteudo() {
     }
   }
 
-  async function excluirUsuario(u: Profile) {
-    if (!window.confirm(`Excluir definitivamente o usuário ${u.email}?\n\nEssa ação não pode ser desfeita.`)) return;
+  async function confirmarMudarArea() {
+    if (!mudarArea) return;
+    const { u, novo } = mudarArea;
+    setMudarArea(null);
+    await atualizarUsuario(u, { perfil: novo }, "perfil");
+  }
+
+  async function confirmarExcluir() {
+    const u = excluir;
+    if (!u || excluindo) return;
+    setExcluindo(true);
     setMensagem(null);
     try {
       const resp = await fetch(`/api/admin/users/${u.id}`, { method: "DELETE" });
@@ -535,8 +552,20 @@ export default function AdminUsuariosConteudo() {
       const r = novoResultado();
       addErro(r, "excluir", "Sem conexão com o servidor. Tente de novo.");
       marcarLinha(u.id, { r });
+    } finally {
+      setExcluindo(false);
+      setExcluir(null);
     }
   }
+
+  // Algo digitado e não salvo em qualquer aba (para o modal do menu avisar).
+  const nomesPendentes = Object.entries(nomes).some(([id, v]) => {
+    const u = usuarios.find((x) => x.id === id);
+    return !!u && normalizarEspacos(v) !== normalizarEspacos(u.nome_completo);
+  });
+  const alterado = nomesPendentes || !!novoEmail.trim() || !!novoNome.trim() || pendentesFuncoes > 0 || pendentesPermissoes > 0;
+  useEffect(() => { onAlterado?.(alterado); }, [alterado, onAlterado]);
+  useEffect(() => () => onAlterado?.(false), [onAlterado]);
 
   const aoMudarFuncoes = useCallback(() => { carregar(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -544,7 +573,10 @@ export default function AdminUsuariosConteudo() {
     if (nova === aba) return;
     if (aba === "permissoes" && pendentesPermissoes > 0
       && !window.confirm("Há permissões marcadas e não salvas. Sair da aba e descartar?")) return;
+    if (aba === "funcoes" && pendentesFuncoes > 0
+      && !window.confirm("Há alterações nas funções que não foram salvas. Sair da aba e descartar?")) return;
     if (aba === "permissoes") setPendentesPermissoes(0);
+    if (aba === "funcoes") setPendentesFuncoes(0);
     setAba(nova);
     if (nova !== "usuarios") {
       // 1ª vez: o hook carrega; depois, recarrega (nº de usuários atualizado).
@@ -576,7 +608,7 @@ export default function AdminUsuariosConteudo() {
         {abas}
         <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`}>
           {aba === "funcoes"
-            ? <AbaFuncoes estado={estadoFuncoes} onMudou={aoMudarFuncoes} />
+            ? <AbaFuncoes estado={estadoFuncoes} onMudou={aoMudarFuncoes} onPendentes={setPendentesFuncoes} />
             : <AbaPermissoes estado={estadoFuncoes} onMudou={aoMudarFuncoes} onPendentes={setPendentesPermissoes} />}
         </div>
       </div>
@@ -750,7 +782,7 @@ export default function AdminUsuariosConteudo() {
                   <label>Área / Acesso</label>
                   <select value={u.perfil} disabled={!!bloqueioPerfil || ocupado}
                     title={bloqueioPerfil?.erro}
-                    onChange={(e) => atualizarUsuario(u, { perfil: e.target.value }, "perfil")}>
+                    onChange={(e) => setMudarArea({ u, novo: e.target.value })}>
                     {PERFIS_ACESSO.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
                     {ehPerfilLegado(u.perfil) && <option value={u.perfil} disabled>{u.perfil} (legado — escolha um novo)</option>}
                   </select>
@@ -797,7 +829,7 @@ export default function AdminUsuariosConteudo() {
                   </button>
                 )}
                 <button type="button" className="btn-dl btn-sec btn-perigo" disabled={!!travaExcluir} title={travaExcluir?.erro}
-                  onClick={() => excluirUsuario(u)}>
+                  onClick={() => setExcluir(u)}>
                   🗑️ Excluir usuário
                 </button>
               </div>
@@ -865,6 +897,55 @@ export default function AdminUsuariosConteudo() {
           </form>
         </Modal>
       )}
+
+      {mudarArea && (() => {
+        const { u, novo } = mudarArea;
+        const de = AREA_POR_PERFIL[u.perfil] || u.perfil;
+        const para = AREA_POR_PERFIL[novo] || novo;
+        return (
+          <Modal titulo={`Mudar a Área de ${u.nome_completo || u.email}?`} onFechar={() => setMudarArea(null)} zIndex={200}>
+            <p style={{ marginTop: 0 }}>De <strong>{de}</strong> para <strong>{para}</strong>. Vale no próximo acesso da pessoa.</p>
+            {novo === "admin" && (
+              <p className="val-aviso">⚠️ Administrador tem <strong>acesso total</strong>: gerencia usuários, permissões e todas as fases.</p>
+            )}
+            {u.perfil === "admin" && (
+              <p className="val-aviso">⚠️ A pessoa deixa de ser Administrador e perde a gestão de usuários e permissões.</p>
+            )}
+            <div className="actions">
+              <button className="btn" type="button" onClick={confirmarMudarArea} autoFocus>Mudar para {para}</button>
+              <button className="btn secondary" type="button" onClick={() => setMudarArea(null)}>Cancelar</button>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {excluir && (() => {
+        const u = excluir;
+        const podeDesativar = u.ativo && !checarAlteracaoAcesso({ alvo: u, autorId: meuId || "", alteracao: { ativo: false }, usuarios });
+        return (
+          <Modal titulo={`Excluir ${u.nome_completo || u.email}?`} onFechar={() => setExcluir(null)} bloqueado={excluindo} zIndex={200}>
+            <p style={{ marginTop: 0 }}>
+              Apaga o login <strong>{u.email}</strong> de vez — <strong>não dá para desfazer</strong>. Só é possível
+              para quem não tem histórico (projetos, OSs, coletas, relatórios).
+            </p>
+            <p className="detalhe">
+              Para só bloquear o acesso e manter o histórico, use <strong>Desativar</strong>{u.ativo ? "" : " (este usuário já está inativo)"}.
+            </p>
+            <div className="actions">
+              <button className="btn-dl btn-perigo" type="button" onClick={confirmarExcluir} disabled={excluindo}>
+                {excluindo ? "Excluindo..." : "Excluir definitivamente"}
+              </button>
+              {podeDesativar && (
+                <button className="btn" type="button" disabled={excluindo}
+                  onClick={() => { setExcluir(null); pedirDesativar(u); }}>
+                  Desativar em vez disso
+                </button>
+              )}
+              <button className="btn secondary" type="button" onClick={() => setExcluir(null)} disabled={excluindo} autoFocus>Cancelar</button>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {desativar && (
         <Modal titulo={`Desativar ${desativar.u.nome_completo || desativar.u.email}?`} onFechar={() => !desativando && setDesativar(null)} zIndex={200}>
