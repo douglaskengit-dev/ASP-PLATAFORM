@@ -66,7 +66,7 @@ O link do convite vale **24 horas** e só pode ser usado uma vez. Se venceu, pe�
 
 Há limite de 3 pedidos a cada 15 minutos por e-mail. Se o e-mail não chegar, o Administrador pode gerar o link em **Enviar link de redefinição** e enviá-lo por outro meio.
 
-**Meu perfil**: no menu do seu nome, você pode corrigir seu nome completo (nome e sobrenome). Perfil, função e e-mail só o Administrador altera.
+**Meu perfil**: no menu do seu nome, você pode corrigir seu nome completo (nome e sobrenome). Perfil, função, e-mail e cargo e registro profissional (o que sai nas assinaturas dos relatórios) só o Administrador altera.
 
 **Sair**: clique em **Sair** no canto superior direito. Em computadores compartilhados, sempre saia ao terminar.
 
