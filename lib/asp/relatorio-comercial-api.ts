@@ -71,7 +71,7 @@ export async function carregarRelatorioComercial(admin: SupabaseClient, hoje = h
   // Histórico das propostas em rascunho que já pediram aprovação (devolvidas).
   const rascunhos = propostas.filter((p: any) => p.situacao === "rascunho" && p.aprovacao_pedida_em).map((p: any) => p.id as string);
   const hist = await emLotes(rascunhos, async (lote) => {
-    const { data } = await admin.from("gp_proposta_historico").select("proposta_id, de, para, motivo, em, por").in("proposta_id", lote);
+    const { data } = await admin.from("gp_proposta_historico").select("*").in("proposta_id", lote); // "*": inclui acao, se a migração 20261222100000 rodou
     return data || [];
   });
   const gestores = new Set(usuarios.filter((u: any) => u.perfil === "gerencia" || u.perfil === "admin").map((u: any) => u.id as string));

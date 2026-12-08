@@ -428,7 +428,8 @@ function NovaOportunidade({ orgaos, usuarios, procedimentos, eu, hoje, clienteIn
   orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; eu: string; hoje: string; clienteInicial: string;
   onFechar: () => void; onCriada: (id: string) => void; onNovoOrgao: () => Promise<void>;
 }) {
-  const [f, setF] = useState({ titulo: "", procedimentoId: "", orgaoId: clienteInicial, valor: "", origem: "", responsavelId: eu, previsaoFechamento: "", proximaAcao: "", proximaAcaoEm: "" });
+  const [vazio] = useState(() => ({ titulo: "", procedimentoId: "", orgaoId: clienteInicial, valor: "", origem: "", responsavelId: eu, previsaoFechamento: "", proximaAcao: "", proximaAcaoEm: "" }));
+  const [f, setF] = useState(vazio);
   const [modalOrgao, setModalOrgao] = useState(false);
   const [erro, setErro] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -446,7 +447,7 @@ function NovaOportunidade({ orgaos, usuarios, procedimentos, eu, hoje, clienteIn
   }
 
   return (
-    <Modal titulo="Nova oportunidade" onFechar={onFechar}>
+    <Modal titulo="Nova oportunidade" onFechar={onFechar} alterado={JSON.stringify(f) !== JSON.stringify(vazio)}>
       <form className={s.ficha} onSubmit={salvar}>
         <div className={s.gradeForm}>
           <CampoTitulo procedimentos={procedimentos} procedimentoId={f.procedimentoId} titulo={f.titulo} autoFocus

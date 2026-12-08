@@ -47,6 +47,14 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
     setMudou(false);
   }, [id]);
   useEffect(() => { carregar(); }, [carregar]);
+  // Dados do documento são salvos à parte da barra da proposta: avisam também
+  // ao sair da página com alteração pendente.
+  useEffect(() => {
+    if (!mudou) return;
+    const aviso = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", aviso);
+    return () => window.removeEventListener("beforeunload", aviso);
+  }, [mudou]);
 
   const porSecao = useMemo(() => {
     const m = new Map<string, BlocoTela[]>();
@@ -99,6 +107,12 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
       {info.migracao && <p className="erro-texto" role="alert" style={{ margin: 0 }}>{info.migracao}</p>}
       {erro && <p className="erro-texto" role="alert" style={{ margin: 0 }}>{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ margin: 0, color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
+      {ed && mudou && (
+        <p role="status" style={{ margin: 0, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="chip chip-aviso">Dados do documento com alterações não salvas</span>
+          <button type="button" className="btn btn-sm" disabled={ocupado} onClick={salvar}>{ocupado ? "Salvando…" : "Salvar dados do documento"}</button>
+        </p>
+      )}
 
       {!info.migracao && (
         <details>

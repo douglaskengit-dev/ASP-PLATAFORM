@@ -7,7 +7,7 @@ import { faltaMigracaoCrm } from "@/lib/processos/crm-api";
 import { dataIsoValida, hojeBrasil, podeUsarCrm } from "@/lib/validacao";
 import { lerLogo, nomeDoPdf, recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import { gerarPdfProposta } from "@/lib/propostas/documento";
-import { documentoDaProposta } from "@/lib/propostas/envio/servidor";
+import { documentoDaProposta, reservarNumero } from "@/lib/propostas/envio/servidor";
 import { gerarDocxProposta } from "@/lib/propostas/envio/docx";
 import { gerarPdfEnvio } from "@/lib/propostas/envio/pdf";
 import { ehAcaoProposta, PEDE_MOTIVO, resultadoDaResposta, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
@@ -149,7 +149,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (aviso) extra.aviso = aviso;
   }
 
-  await admin.from("gp_proposta_historico").insert({ proposta_id: p.id, de: p.situacao, para, motivo: motivo || null, por: profile.id });
+  // A ação separa "Devolver" (Gerência) de "Voltar para rascunho" (o próprio
+  // Comercial). Sem a migração 20261222100000 a coluna não existe: grava sem ela.
+  const hist = { proposta_id: p.id, de: p.situacao, para, motivo: motivo || null, por: profile.id };
+  const { error: eHist } = await admin.from("gp_proposta_historico").insert({ ...hist, acao });
+  if (eHist) await admin.from("gp_proposta_historico").insert(hist);
+  // O número NN/MG/AA é dado na aprovação (antes, só no primeiro download).
+  if (acao === "aprovar") await reservarNumero(admin, p.id).catch(() => undefined);
   await avisar(acao, p, profile, motivo).catch(() => undefined);
   return NextResponse.json({ ok: true, situacao: para, valorAceito, ...extra });
 }

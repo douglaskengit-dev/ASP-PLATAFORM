@@ -52,7 +52,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     supabase.from("gp_questionarios").select("id, situacao, revisado_em").in("id", snap.map((q) => q.id)),
     supabase.from("gp_precificacao_parametros").select("chave, rotulo, valor, unidade"),
     // Sem a migração 20261209100000 a tabela não existe: histórico vazio.
-    supabase.from("gp_proposta_historico").select("de, para, motivo, por, em").eq("proposta_id", p.id).order("em", { ascending: false }),
+    supabase.from("gp_proposta_historico").select("*").eq("proposta_id", p.id).order("em", { ascending: false }),
   ]);
   // Oportunidades abertas do cliente (para registrar o envio no Follow-up).
   const { data: procs } = await supabase.from("gp_processos").select("id, titulo, resultado").eq("orgao_id", p.orgao_id).order("updated_at", { ascending: false }).limit(30);
@@ -94,7 +94,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       tem_revisao: p.numero_revisao !== undefined,
     },
     oportunidades: (procs || []).filter((x: any) => !x.resultado || x.resultado === "aberta").map((x: any) => ({ id: x.id, titulo: x.titulo })),
-    historico: (hist || []).map((h: any) => ({ de: h.de, para: h.para, motivo: h.motivo, por: nome(h.por), em: h.em })),
+    historico: (hist || []).map((h: any) => ({ de: h.de, para: h.para, motivo: h.motivo, por: nome(h.por), em: h.em, acao: h.acao ?? null })),
     rotulos, questionariosAlterados, parametrosAlterados, perfil: a.profile!.perfil,
   });
 }
