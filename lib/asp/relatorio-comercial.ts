@@ -394,10 +394,13 @@ export function mensagemAvisoTarefas(r: RelatorioComercial): { titulo: string; m
 /** Devolvida pela Gerência: a última passagem do histórico foi
  *  em_aprovacao → rascunho, com motivo (devolver exige) e feita por Gerência
  *  ou Admin — "Voltar para rascunho" pelo próprio Comercial não conta. */
-export function devolucaoDaProposta(situacao: string, historico: { de: string | null; para: string; motivo: string | null; em: string; por?: string | null }[],
+export function devolucaoDaProposta(situacao: string, historico: { de: string | null; para: string; motivo: string | null; em: string; por?: string | null; acao?: string | null }[],
   paraDia: (ts: string) => string = (ts) => ts.slice(0, 10), ehGestor: (por: string | null | undefined) => boolean = () => true): { dia: string; motivo: string | null } | null {
   if (situacao !== "rascunho" || !historico.length) return null;
   const ult = [...historico].sort((a, b) => (a.em < b.em ? 1 : -1))[0];
-  if (ult.de !== "em_aprovacao" || ult.para !== "rascunho" || !ult.motivo || !ehGestor(ult.por)) return null;
+  // Com a ação gravada (migração 20261222100000), só "devolver" conta; nas
+  // linhas antigas, sem ação, vale o motivo + quem fez ser da Gerência.
+  if (ult.acao) { if (ult.acao !== "devolver" || !ult.motivo) return null; }
+  else if (ult.de !== "em_aprovacao" || ult.para !== "rascunho" || !ult.motivo || !ehGestor(ult.por)) return null;
   return { dia: paraDia(ult.em), motivo: ult.motivo };
 }

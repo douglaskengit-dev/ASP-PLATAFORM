@@ -186,6 +186,10 @@ test("devolvida pela Gerência: última passagem em_aprovacao → rascunho", () 
   const gestor = (por) => por === "ger";
   assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ana" }], undefined, gestor), null);
   assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ger" }], undefined, gestor).motivo, "Rever horas");
+  // Com a ação gravada: só "devolver" conta, mesmo que um gestor tenha retirado o pedido.
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ger", acao: "reabrir" }], undefined, gestor), null);
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], por: "ana", acao: "devolver" }], undefined, gestor).motivo, "Rever horas");
+  assert.equal(RC.devolucaoDaProposta("rascunho", [h[0], { ...h[1], motivo: null, acao: "devolver" }]), null);
 });
 
 test("frequência de contato: validação e na oportunidade", () => {

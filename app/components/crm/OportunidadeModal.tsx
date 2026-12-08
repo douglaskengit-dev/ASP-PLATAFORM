@@ -41,6 +41,8 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
    *  com a ficha rolada (no celular, o topo some da tela). */
   const [status, setStatus] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  /** "Dados da oportunidade" com edição não salva (fechar pede confirmação). */
+  const [dadosSujos, setDadosSujos] = useState(false);
   useEffect(() => {
     if (status?.tipo !== "ok") return;
     const t = setTimeout(() => setStatus(null), 5000);
@@ -64,7 +66,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
   }
 
   return (
-    <Modal titulo={op.titulo} onFechar={onFechar} largo>
+    <Modal titulo={op.titulo} onFechar={onFechar} alterado={dadosSujos && !ganho} largo>
       <div className={s.ficha}>
         <p className={s.fichaSub}>
           {op.orgao?.razao_social || "Sem cliente"} · aberta em {dataBr(op.data.slice(0, 10))}
@@ -83,7 +85,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
         <Atividades op={op} hoje={hoje} />
         {/* key: ao ganhar/perder, a versão atual muda de situação no servidor. */}
         <Propostas key={op.resultado || "aberta"} processoId={op.id} hoje={hoje} aberta={(op.resultado || "aberta") === "aberta"} onValorMudou={onMudou} />
-        <Dados op={op} orgaos={orgaos} usuarios={usuarios} procedimentos={procedimentos} ocupado={ocupado} acao={acao} />
+        <Dados op={op} orgaos={orgaos} usuarios={usuarios} procedimentos={procedimentos} ocupado={ocupado} acao={acao} onSujo={setDadosSujos} />
         <Historico op={op} etapas={etapas} usuarios={usuarios} />
         {ganho && (
           <FecharGanho op={op} procedimentos={procedimentos} hoje={hoje} dataInicial={ganho.data} perfil={perfil}
@@ -470,8 +472,8 @@ function Atividades({ op, hoje }: { op: Oportunidade; hoje: string }) {
   );
 }
 
-function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
-  op: Oportunidade; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; ocupado: boolean; acao: Acao;
+function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao, onSujo }: {
+  op: Oportunidade; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; ocupado: boolean; acao: Acao; onSujo: (v: boolean) => void;
 }) {
   // Base do formulário só com os campos dele: recarregar a ficha por outro
   // motivo (próxima ação, atividade, proposta) não apaga o que está sendo
@@ -500,6 +502,7 @@ function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
   const muda = (k: keyof ReturnType<typeof inicial>) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     editar((v) => ({ ...v, [k]: e.target.value, ...(k === "orgaoId" ? { contatoId: "" } : {}) }));
   const mudou = JSON.stringify(f) !== JSON.stringify(inicial());
+  useEffect(() => { onSujo(sujo && mudou); }, [sujo, mudou, onSujo]);
   const contato = contatos.find((c) => c.id === f.contatoId);
   const auto = temperaturaAutomatica({ etapa: op.etapa, propostaSituacao: op.proposta_situacao });
   // Prévia com o que está no formulário (antes de salvar).

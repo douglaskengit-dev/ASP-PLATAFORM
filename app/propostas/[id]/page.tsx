@@ -30,7 +30,12 @@ interface Proposta {
   itens_aceitos: string[] | null; valor_aceito: number | null; resposta_em: string | null; resposta_por: string | null; resposta_obs: string | null;
   numero_revisao: number; revisao_de: string | null; substituida_por: string | null; tem_revisao: boolean;
 }
-interface Historico { de: string; para: string; motivo: string | null; por: string | null; em: string }
+interface Historico { de: string; para: string; motivo: string | null; por: string | null; em: string; acao?: string | null }
+
+/** Texto da linha do histórico: a ação, quando gravada, diz mais que a situação. */
+const ROTULO_HISTORICO: Record<string, string> = {
+  devolver: "Devolvida ao Comercial", reabrir: "Voltou para rascunho", desfazer_resposta: "Resposta desfeita",
+};
 interface Oportunidade { id: string; titulo: string }
 interface Alterado { id: string; tipo: keyof typeof QUESTIONARIOS; motivo: string }
 interface ParAlterado { chave: string; rotulo: string; unidade: string; antes: number | null; agora: number }
@@ -305,7 +310,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {historico.map((h, k) => (
               <li key={k} className="detalhe" style={{ marginBottom: 4 }}>
-                {new Date(h.em).toLocaleString("pt-BR")} · {ROTULO_SITUACAO_PROPOSTA[h.para as SituacaoProposta] || h.para}
+                {new Date(h.em).toLocaleString("pt-BR")} · {(h.acao && ROTULO_HISTORICO[h.acao]) || ROTULO_SITUACAO_PROPOSTA[h.para as SituacaoProposta] || h.para}
                 {h.por ? ` · ${h.por}` : ""}{h.motivo ? <> · <em>{h.motivo}</em></> : null}
               </li>
             ))}

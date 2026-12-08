@@ -26,6 +26,7 @@ export default function Modal({
   largo = false,
   semPadding = false,
   bloqueado = false,
+  alterado = false,
 }: {
   titulo: string;
   onFechar: () => void;
@@ -42,12 +43,18 @@ export default function Modal({
   semPadding?: boolean;
   /** Enquanto true, Esc e clique fora não fecham (ex.: operação em andamento). */
   bloqueado?: boolean;
+  /** Há edição não salva: fechar (Esc, clique fora, ✕) pede confirmação. */
+  alterado?: boolean;
 }) {
   const id = useRef<symbol>(Symbol("modal"));
   const fechar = useRef(onFechar);
   const travado = useRef(bloqueado);
   const caixa = useRef<HTMLDivElement>(null);
-  fechar.current = onFechar;
+  const pedirFechar = () => {
+    if (alterado && !window.confirm("Fechar sem salvar? As alterações feitas aqui serão perdidas.")) return;
+    onFechar();
+  };
+  fechar.current = pedirFechar;
   travado.current = bloqueado;
 
   useEffect(() => {
@@ -90,7 +97,7 @@ export default function Modal({
   }, []);
 
   return (
-    <div onClick={() => { if (!bloqueado) onFechar(); }} style={{ zIndex }} className="modal-overlay">
+    <div onClick={() => { if (!bloqueado) pedirFechar(); }} style={{ zIndex }} className="modal-overlay">
       <div
         ref={caixa}
         tabIndex={-1}
@@ -102,7 +109,7 @@ export default function Modal({
       >
         <div className="modal-cabeca">
           <strong className="modal-titulo">{titulo}</strong>
-          <button type="button" onClick={onFechar} disabled={bloqueado} title="Fechar" aria-label="Fechar" className="modal-fechar">
+          <button type="button" onClick={pedirFechar} disabled={bloqueado} title="Fechar" aria-label="Fechar" className="modal-fechar">
             <span aria-hidden="true">✕</span>
           </button>
         </div>
