@@ -22,14 +22,8 @@ const inter = localFont({
   variable: "--fonte-corpo",
   display: "swap",
 });
-// D52: fonte dos títulos do site institucional (grupobrid.com) — usada na
-// página inicial pública.
-const antonio = localFont({
-  src: "./fonts/Antonio-Variable.woff2",
-  weight: "100 700",
-  variable: "--fonte-brid",
-  display: "swap",
-});
+// D52: a fonte Antonio (títulos do grupobrid.com) é carregada só em app/page.tsx,
+// a única página que a usa — as demais telas não baixam o arquivo.
 
 export const metadata: Metadata = {
   title: "Plataforma ASP",
@@ -74,7 +68,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
       </head>
-      <body className={`${montserrat.variable} ${inter.variable} ${antonio.variable}`}>
+      <body className={`${montserrat.variable} ${inter.variable}`}>
         <RegistrarSW />
         <BarraUsuario />
         {children}

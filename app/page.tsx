@@ -6,6 +6,7 @@
  *     (e a função) pode abrir — a mesma lista do menu (lib/asp/menu). */
 import Link from "next/link";
 import Image from "next/image";
+import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { carregarPermissoesFuncao } from "@/lib/asp/funcoes";
@@ -15,6 +16,15 @@ import { atalhosDoInicio } from "@/lib/asp/menu";
 import BotaoSairInicio from "@/app/components/BotaoSairInicio";
 
 export const dynamic = "force-dynamic";
+
+// Fonte dos títulos do site institucional (grupobrid.com): só esta página usa,
+// então é carregada aqui e não no layout (as outras telas não baixam o arquivo).
+const antonio = localFont({
+  src: "./fonts/Antonio-Variable.woff2",
+  weight: "100 700",
+  variable: "--fonte-brid",
+  display: "swap",
+});
 
 type Sessao =
   | { tipo: "anonimo" }
@@ -50,7 +60,7 @@ export default async function PaginaInicial() {
   const primeiroNome = sessao.tipo === "ativo" ? (sessao.nome || "").trim().split(/\s+/)[0] : "";
 
   return (
-    <main className="landing" data-theme="dark">
+    <main className={`landing ${antonio.variable}`} data-theme="dark">
       <div className="landing-conteudo">
         <Image src="/assets/asp-logo-branco.svg" alt="ASP — Advanced Services Provider" width={238} height={88} priority />
 
