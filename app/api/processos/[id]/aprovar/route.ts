@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
+import { podeUsarCrm } from "@/lib/validacao/crm";
 
 export const runtime = "nodejs";
 
@@ -9,6 +10,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   const profile = await getProfileAtual();
   if (!profile) {
     return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
+  }
+  if (!podeUsarCrm(profile.perfil)) {
+    return NextResponse.json({ erro: "O Follow-up é do Comercial, da Gerência e da Administração." }, { status: 403 });
   }
 
   const supabase = getSupabaseRouteClient();
