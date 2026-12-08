@@ -177,10 +177,20 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   if (!id) return NextResponse.json({ erro: "Versão não informada." }, { status: 400 });
 
   const supabase = getSupabaseRouteClient();
+  // Versão registrada pelo envio de uma proposta calculada: o PDF é o
+  // documento enviado ao cliente (guardado na proposta) — não se apaga aqui.
+  const { data: ligada } = await supabase.from("gp_propostas").select("titulo, numero_revisao").eq("processo_versao_id", id).limit(1).maybeSingle();
+  if (ligada) {
+    const rev = Number((ligada as any).numero_revisao) > 1 ? ` (Rev. ${(ligada as any).numero_revisao})` : "";
+    return NextResponse.json({
+      erro: `Esta versão veio do envio da proposta “${(ligada as any).titulo}${rev}” e guarda o documento enviado ao cliente. `
+        + "Para corrigir, abra a proposta (Desfazer a resposta, Nova revisão ou Cancelar).",
+    }, { status: 409 });
+  }
   const { data: maisNova } = await supabase.from("gp_processo_propostas").select("id")
     .eq("processo_id", params.id).order("versao", { ascending: false }).limit(1).maybeSingle();
   const { data, error } = await supabase.from("gp_processo_propostas").delete()
-    .eq("id", id).eq("processo_id", params.id).select("arquivo");
+    .eq("id", id).eq("processo_id", params.id).select("arquivo, valor");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   if (!data?.length) return NextResponse.json({ erro: "Versão não encontrada ou de outra pessoa." }, { status: 404 });
   await removerArquivos(data.map((x: any) => x.arquivo).filter(Boolean));
@@ -190,6 +200,11 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       .eq("processo_id", params.id).not("valor", "is", null).order("versao", { ascending: false }).limit(1).maybeSingle();
     if (anterior) {
       await supabase.from("gp_processos").update({ valor: anterior.valor, updated_at: new Date().toISOString() }).eq("id", params.id);
+    } else if ((data[0] as any).valor != null) {
+      // Sem versão anterior com valor: tira o valor só se ainda é o da apagada
+      // (um valor digitado na ficha depois fica).
+      await supabase.from("gp_processos").update({ valor: null, updated_at: new Date().toISOString() })
+        .eq("id", params.id).eq("valor", (data[0] as any).valor);
     }
   }
   return NextResponse.json({ ok: true });

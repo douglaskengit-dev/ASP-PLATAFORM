@@ -82,12 +82,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 /** Exclui o processo, seus arquivos exclusivos no storage e devolve ao drop
- * os ofícios do catálogo que estavam vinculados a ele. RLS garante que só o
- * dono (ou admin) consegue excluir. */
+ * os ofícios do catálogo que estavam vinculados a ele. Só quem criou (ou o
+ * admin) exclui; os arquivos saem só depois da exclusão confirmada. */
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   const profile = await getProfileAtual();
   if (!profile) {
     return NextResponse.json({ erro: "Sessão expirada. Faça login novamente." }, { status: 401 });
+  }
+  if (!podeUsarCrm(profile.perfil)) {
+    return NextResponse.json({ erro: "Só o Comercial, a Gerência e a Administração excluem oportunidades." }, { status: 403 });
   }
 
   const supabase = getSupabaseRouteClient();
@@ -99,6 +102,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!processo) {
     return NextResponse.json({ erro: "Processo não encontrado." }, { status: 404 });
   }
+  // Mesma regra da RLS (gp_processos_delete): quem criou ou o Administrador.
+  if (processo.criado_por !== profile.id && profile.perfil !== "admin") {
+    return NextResponse.json({ erro: "Só quem criou a oportunidade ou o Administrador pode excluí-la." }, { status: 403 });
+  }
 
   // arquivos exclusivos do processo (prefixo {id}/...); ofícios do catálogo
   // (prefixo oficios/...) são compartilhados e permanecem no storage
@@ -106,16 +113,24 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   for (const info of Object.values(processo.documentos || {}) as { arquivo?: string }[]) {
     if (info?.arquivo?.startsWith(`${params.id}/`)) caminhos.push(info.arquivo);
   }
-  // Arquivos das versões da proposta (antes da migração: nenhum).
+  // Arquivos das versões da proposta (antes da migração: nenhum). O PDF de
+  // uma proposta calculada é o mesmo da versão: fica, porque a proposta
+  // continua existindo (só perde o vínculo com a oportunidade).
   const { data: propostas } = await supabase.from("gp_processo_propostas").select("arquivo").eq("processo_id", params.id);
-  for (const pr of (propostas || []) as { arquivo: string | null }[]) if (pr.arquivo) caminhos.push(pr.arquivo);
-  await removerArquivos(caminhos);
+  const { data: calculadas } = await supabase.from("gp_propostas").select("documento").eq("processo_id", params.id);
+  const protegidos = new Set(((calculadas || []) as { documento: string | null }[]).map((c) => c.documento).filter(Boolean));
+  for (const pr of (propostas || []) as { arquivo: string | null }[]) if (pr.arquivo && !protegidos.has(pr.arquivo)) caminhos.push(pr.arquivo);
 
   // ofícios vinculados voltam ao drop
   await supabase.from("gp_oficios").update({ job_id: null }).eq("job_id", params.id);
 
-  const { error } = await supabase.from("gp_processos").delete().eq("id", params.id);
+  // Exclui primeiro; os arquivos só saem se a oportunidade saiu de fato.
+  const { data: apagados, error } = await supabase.from("gp_processos").delete().eq("id", params.id).select("id");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!apagados?.length) {
+    return NextResponse.json({ erro: "A oportunidade não foi excluída — só quem a criou ou o Administrador pode excluir." }, { status: 403 });
+  }
+  await removerArquivos(caminhos).catch(() => {});
 
   return NextResponse.json({ ok: true });
 }
