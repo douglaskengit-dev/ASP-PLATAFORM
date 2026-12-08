@@ -43,7 +43,7 @@ export function conferirMudanca(op: SituacaoOp, destino: Destino): Regra[] {
       regras.push({ tipo: "justificar", texto: `Pula ${e - op.etapa - 1 > 1 ? "as etapas" : "a etapa"} ${puladas}.` });
     }
     if (e >= ETAPA_NEGOCIACAO && !op.propostaSituacao) {
-      regras.push({ tipo: "bloqueio", texto: `Para ir para ${nome(e)}, registre antes a proposta enviada (bloco Propostas da ficha ou envio pela aba Propostas).` });
+      regras.push({ tipo: "bloqueio", texto: `Para ir para ${nome(e)}, registre antes a proposta enviada (bloco Versões da proposta, na ficha, ou envio pelo módulo Propostas).` });
     }
     if (e >= ETAPA_NEGOCIACAO && op.propostaSituacao === "recusada") {
       regras.push({ tipo: "justificar", texto: "A última proposta foi recusada; registre uma nova versão ou explique por que segue em negociação." });

@@ -54,7 +54,7 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
     return Array.from(m.entries());
   }, [info]);
 
-  if (!info) return <div className="card">{erro ? <p className="erro">{erro}</p> : <p className="detalhe">Carregando o documento…</p>}</div>;
+  if (!info) return <div className="card">{erro ? <p className="erro-texto" role="alert">{erro}</p> : <p className="detalhe">Carregando o documento…</p>}</div>;
   const ed = info.editavel;
   const s = info.sugestao;
   const mudar = (k: string, v: any) => { setD((x) => ({ ...x, [k]: v })); setMudou(true); setOk(null); };
@@ -96,8 +96,8 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
         Modelo das propostas da ASP: capa, carta, introdução, equipamentos, escopo, premissas, check list, preços por item, fornecimentos,
         stand-by e termos. Os textos vêm da biblioteca, escolhidos pelos serviços calculados; não mostra custo nem margem.{aviso}
       </p>
-      {info.migracao && <p className="erro" style={{ margin: 0 }}>{info.migracao}</p>}
-      {erro && <p className="erro" style={{ margin: 0 }}>{erro}</p>}
+      {info.migracao && <p className="erro-texto" role="alert" style={{ margin: 0 }}>{info.migracao}</p>}
+      {erro && <p className="erro-texto" role="alert" style={{ margin: 0 }}>{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ margin: 0, color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
 
       {!info.migracao && (
@@ -112,7 +112,7 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
             ))}
             {ed && (s.att || s.email || s.tel) && (
               <p className="detalhe" style={{ gridColumn: "1 / -1", margin: 0 }}>
-                Em branco, o campo usa o texto de exemplo (cinza). <button type="button" className="btn-sec" onClick={usarQuestionario}>Copiar o contato do questionário</button>
+                Em branco, o campo usa o texto de exemplo (cinza). <button type="button" className="btn-sec btn-sm" onClick={usarQuestionario}>Copiar o contato do questionário</button>
               </p>
             )}
             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>

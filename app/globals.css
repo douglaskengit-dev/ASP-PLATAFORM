@@ -218,6 +218,17 @@ h4 { font-size: var(--fs-md); }
 .card-login .btn-azul { width: 100%; min-height: 46px; font-size: 15px; margin-top: 4px; }
 .login-rodape { font-size: var(--fs-xs); color: var(--cinza); margin: 20px 0 0; text-align: center; line-height: 1.5; }
 
+/* Aviso flutuante (sucesso/erro) no pé da tela. */
+.toast-fixo {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90;
+  display: flex; align-items: center; gap: 8px; max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 6px 8px 14px; border-radius: var(--raio); box-shadow: var(--sombra-3); font-size: var(--fs-md); font-weight: 600;
+}
+.toast-fixo.ok { background: var(--sucesso-bg); color: var(--sucesso); border: 1px solid var(--sucesso); }
+.toast-fixo.erro { background: var(--perigo-bg); color: var(--perigo); border: 1px solid var(--perigo); }
+.toast-fixo span { overflow-wrap: anywhere; }
+.toast-fixo button { background: none; border: none; color: inherit; cursor: pointer; min-width: 36px; min-height: 36px; font-size: 14px; }
+
 .erro-texto {
   color: var(--perigo);
   margin: 10px 0 0;
@@ -364,7 +375,7 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
                No toque/celular todo botão tem ≥ 44px de altura.
    Estados:    :hover · :focus-visible (anel) · :disabled · [aria-busy=true]
    ========================================================================== */
-.btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo {
+.btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo, .btn-sec {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -444,7 +455,7 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; fon
 
 /* estados */
 .btn:disabled, .btn-azul:disabled, .btn-dl:disabled, .btn-doc:disabled, .val-acao:disabled,
-.btn-ghost:disabled, .btn-perigo:disabled, [aria-disabled="true"].btn-dl {
+.btn-ghost:disabled, .btn-perigo:disabled, .btn-sec:disabled, [aria-disabled="true"].btn-dl {
   opacity: 0.55;
   cursor: not-allowed;
   box-shadow: none;
@@ -823,7 +834,7 @@ img, svg, video, canvas, iframe, table { max-width: 100%; }
   .dash-colunas { grid-template-columns: 1fr; }
 
   /* Alvos de toque confortáveis (mín. 44px de altura) — todo botão do sistema. */
-  .btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo,
+  .btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo, .btn-sec,
   .btn-sm, .linha-acoes .btn-dl, .linha-acoes .btn-azul, .linha-acoes .btn-doc { min-height: 44px; }
   .btn-icone, .fu-icone-btn { min-width: 44px; min-height: 44px; }
   input, select { min-height: 44px; }
@@ -832,6 +843,7 @@ img, svg, video, canvas, iframe, table { max-width: 100%; }
 
 @media (max-width: 520px) {
   .page, .page-larga { padding: 14px 12px 56px; }
+  .grade-doc { grid-template-columns: 1fr !important; }
   .card { padding: 14px 12px; }
   /* Botões de ação ocupam a linha inteira quando sozinhos no bloco. */
   .btn-bloco-mobile { width: 100%; justify-content: center; }
@@ -1030,6 +1042,7 @@ img, svg, video, canvas, iframe, table { max-width: 100%; }
   border: 1px solid var(--borda); border-radius: 14px; box-shadow: var(--sombra-3);
 }
 .modal-caixa.largo { max-width: 1120px; }
+.modal-caixa:focus { outline: none; }
 .modal-cabeca {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0;
   padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--borda);
@@ -1382,7 +1395,7 @@ details.val-resumo > summary:focus-visible { outline: 2px solid var(--primaria);
 
 /* Tablets e telas de toque largas: alvos de 44px também. */
 @media (pointer: coarse) {
-  .btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo,
+  .btn, .btn-azul, .btn-dl, .btn-doc, .val-acao, .btn-ghost, .btn-perigo, .btn-sec,
   .btn-sm, .linha-acoes .btn-dl, .linha-acoes .btn-azul, .linha-acoes .btn-doc { min-height: 44px; }
   .btn-icone, .fu-icone-btn { min-width: 44px; min-height: 44px; }
 }

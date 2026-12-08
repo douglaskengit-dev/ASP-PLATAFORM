@@ -145,9 +145,10 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
 
   async function excluir() {
     if (!confirm(p?.revisao_de ? "Excluir esta revisão? A proposta anterior volta à situação de antes." : "Excluir este rascunho de proposta?")) return;
-    const r = await fetch(`/api/propostas/${params.id}`, { method: "DELETE" });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { setErro(d.erro || "Falha ao excluir."); return; }
+    setOcupado(true); setErro(null);
+    const r = await fetch(`/api/propostas/${params.id}`, { method: "DELETE" }).catch(() => null);
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok) { setOcupado(false); setErro(d.erro || "Falha ao excluir."); return; }
     router.push(d.anterior ? `/propostas/${d.anterior}` : "/propostas");
   }
 
@@ -175,8 +176,15 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       </p>
       <PainelSituacao p={p} itens={res.itens} perfil={perfil} abaixoMinimo={t.abaixoMinimo} sujo={sujo} oportunidades={oportunidades}
         onFeito={async (m) => { setOk(m); setErro(null); await carregar(); }} onErro={setErro} />
-      {erro && <p className="erro-texto" role="alert">{erro}</p>}
-      {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
+      {/* Resultado da última ação: fixo na tela, perto da barra de salvar
+          (no celular, o topo da página fica fora da vista). */}
+      {(erro || ok) && (
+        <div className={`toast-fixo ${erro ? "erro" : "ok"}`} role={erro ? "alert" : "status"}
+          style={editavel && sujo ? { bottom: 110 } : undefined}>
+          <span>{erro || `✓ ${ok}`}</span>
+          <button type="button" aria-label="Fechar aviso" onClick={() => { setErro(null); setOk(null); }}>✕</button>
+        </div>
+      )}
 
       {/* Mudanças desde o cálculo */}
       {editavel && alterados.length > 0 && (
@@ -246,7 +254,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       </div>
 
       {/* Documento para o cliente */}
-      <div className="card" style={{ display: "grid", gridTemplateColumns: "minmax(140px, 180px) 1fr", gap: 14, alignItems: "start" }}>
+      <div className="card grade-doc" style={{ display: "grid", gridTemplateColumns: "minmax(120px, 180px) minmax(0, 1fr)", gap: 14, alignItems: "start" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span className="detalhe">Validade da proposta (dias)</span>
           <input value={validade} disabled={!editavel} inputMode="numeric" onChange={(e) => { setValidade(e.target.value); setSujo(true); }} />
@@ -364,7 +372,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
       {aberto && (
         <tr id={`det-${i.id}`}>
           <td colSpan={6} style={{ padding: "4px 16px 16px", background: "var(--bg-suave, transparent)" }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 18 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 320px), 1fr))", gap: 18 }}>
               <div>
                 <h3 style={{ fontSize: 14, margin: "8px 0 4px" }}>Memória de cálculo</h3>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>{i.memoria.map((m, k) => <li key={k}>{m}</li>)}</ul>
@@ -467,8 +475,8 @@ function Extras({ extras, onMudar }: { extras: { descricao: string; valor: numbe
         </div>
       ))}
       <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-        <input value={desc} placeholder="Descrição" maxLength={200} onChange={(e) => setDesc(e.target.value)} style={{ flex: 1 }} />
-        <input value={valor} placeholder="R$" inputMode="decimal" onChange={(e) => setValor(e.target.value)} style={{ width: 110 }} />
+        <input value={desc} placeholder="Descrição" aria-label="Descrição do custo extra" maxLength={200} onChange={(e) => setDesc(e.target.value)} style={{ flex: 1 }} />
+        <input value={valor} placeholder="R$" aria-label="Valor do custo extra (R$)" inputMode="decimal" onChange={(e) => setValor(e.target.value)} style={{ width: 110 }} />
         <button type="button" className="btn-doc" disabled={!desc.trim() || v == null || Number.isNaN(v)}
           onClick={() => { onMudar([...extras, { descricao: desc.trim(), valor: v as number }]); setDesc(""); setValor(""); }}>Incluir</button>
       </div>

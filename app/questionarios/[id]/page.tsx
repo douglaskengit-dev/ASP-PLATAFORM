@@ -116,6 +116,7 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
         {q.situacao === "revisado" && (
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             <span style={{ flex: 1 }}>Revisado: estas respostas alimentam o cálculo da proposta.</span>
+            {q.orgao_id && <Link href={`/propostas?cliente=${q.orgao_id}`} className="btn-azul">Calcular proposta</Link>}
             <button type="button" className="btn-doc" disabled={ocupado}
               onClick={() => confirm("Reabrir a revisão? Propostas calculadas com estas respostas ficarão para recalcular.") && acao({ acao: "reabrir" }, "Revisão reaberta.")}>
               Reabrir revisão
