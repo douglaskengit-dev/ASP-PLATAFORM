@@ -122,8 +122,12 @@ test("fretes do Comercial: pendentes até informar; entram na mobilização; aé
   assert.deepEqual(com.fretesPendentes, []);
   const mob = mobDe(com);
   assert.ok(!mob.custos.some((c) => c.descricao.includes("estimativa")));
-  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
-  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
+  // Valor de uma viagem: mobilização + desmobilização = × 2.
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 10000);
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 6000);
+  const uma = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, umaMobilizacao: true } } } });
+  assert.equal(mobDe(uma).custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
+  assert.equal(mobDe(uma).custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
   assert.ok(!mob.custos.some((c) => c.descricao === "Caminhão munck"), "munck 0 não vira linha");
   assert.equal(mob.ajustado, false, "frete não conta como ajuste");
   // Ajuste válido sem justificativa; negativo é recusado; só na mobilização.

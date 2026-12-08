@@ -12,7 +12,7 @@ import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
   calcularProposta, FRETES, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
-  type AjusteItem, type Ajustes, type ChaveFrete, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
+  type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
@@ -117,11 +117,12 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   };
 
   /** Frete da proposta (fica no ajuste da mobilização; null = não informado). */
-  const mudarFrete = (k: ChaveFrete, n: number | null) => {
+  const mudarFrete = (k: ChaveFrete | "umaMobilizacao", n: number | boolean | null) => {
     setAjustes((a) => {
       const mob: AjusteItem = { ...(a.mobilizacao || {}) };
-      const f = { ...(mob.fretes || {}) };
-      if (n == null) delete f[k]; else f[k] = n;
+      const f: Fretes = { ...(mob.fretes || {}) };
+      if (k === "umaMobilizacao") { if (n === true) f.umaMobilizacao = true; else delete f.umaMobilizacao; }
+      else if (typeof n === "number") f[k] = n; else delete f[k];
       if (Object.keys(f).length) mob.fretes = f; else delete mob.fretes;
       const out = { ...a };
       if (Object.keys(mob).length) out.mobilizacao = mob; else delete out.mobilizacao;
@@ -281,7 +282,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         <div className="card" style={{ borderLeft: res.fretesPendentes.length ? "4px solid var(--pendente)" : undefined }}>
           <h2 style={{ fontSize: 15, margin: "0 0 4px" }}>Fretes desta proposta</h2>
           <p className="detalhe" style={{ margin: "0 0 10px" }}>
-            Valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da Mobilização, com impostos e margem.
+            Valor de <strong>uma viagem</strong> em R$, obrigatório: use 0 quando não houver. O sistema cobra na mobilização e na desmobilização (× 2),
+            ou uma vez só se marcar <em>Só uma mobilização</em>. Entram no custo da Mobilização, com impostos e margem.
             {res.fretesPendentes.length > 0 && <> Sem os três preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
@@ -290,6 +292,11 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
                 valor={valorFrete(ajustes.mobilizacao?.fretes, f.chave)} onMudar={(n) => mudarFrete(f.chave, n)} />
             ))}
           </div>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+            <input type="checkbox" disabled={!editavel} checked={!!ajustes.mobilizacao?.fretes?.umaMobilizacao}
+              onChange={(e) => mudarFrete("umaMobilizacao", e.target.checked)} />
+            Só uma mobilização <span className="detalhe">(fretes cobrados uma vez, ex.: o equipamento fica no cliente)</span>
+          </label>
         </div>
       )}
 

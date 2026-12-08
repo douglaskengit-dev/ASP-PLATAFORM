@@ -21,16 +21,19 @@ export const ROTULO_FUNCAO: Record<Funcao, string> = {
 
 export interface CustoExtra { descricao: string; valor: number }
 
-/** Valores que o Comercial informa em cada proposta (R$ total, ida e volta),
- *  guardados no ajuste da mobilização. Obrigatórios para pedir aprovação,
- *  aprovar e enviar: 0 quando não houver; null/ausente = não informado. */
-export interface Fretes { caminhao?: number | null; munck?: number | null; aereo?: number | null }
-export type ChaveFrete = keyof Fretes;
+/** Valores que o Comercial informa em cada proposta (R$ de UMA viagem),
+ *  guardados no ajuste da mobilização. Cobrados na mobilização e na
+ *  desmobilização (× 2), ou uma vez só com `umaMobilizacao`. Obrigatórios para
+ *  pedir aprovação, aprovar e enviar: 0 quando não houver; null/ausente = não informado. */
+export interface Fretes { caminhao?: number | null; munck?: number | null; aereo?: number | null; umaMobilizacao?: boolean }
+export type ChaveFrete = "caminhao" | "munck" | "aereo";
 export const FRETES: { chave: ChaveFrete; rotulo: string; ajuda: string }[] = [
-  { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, ida e volta" },
-  { chave: "munck", rotulo: "Caminhão munck", ajuda: "Içamento/descarga dos equipamentos pela ASP" },
-  { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, ida e volta (total)" },
+  { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, uma viagem" },
+  { chave: "munck", rotulo: "Caminhão munck", ajuda: "Carga/descarga dos equipamentos, uma viagem" },
+  { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, um trecho (total)" },
 ];
+/** Quantas vezes os fretes entram: mobilização e desmobilização, ou só uma. */
+export const viagensDoFrete = (f: Fretes | undefined) => (f?.umaMobilizacao ? 1 : 2);
 /** Valor informado de um frete (null = não informado). */
 export function valorFrete(f: Fretes | undefined, k: ChaveFrete): number | null {
   const v = f?.[k];
@@ -565,6 +568,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const dias = diasMob;
     const custos: LinhaCusto[] = [...custosEquipe(p, equipeViagem, dias, true)];
     const avisosMob: string[] = [];
+    const viagens = viagensDoFrete(a.fretes), qual = viagens === 1 ? "uma mobilização" : "mobilização e desmobilização";
     const vAereo = valorFrete(a.fretes, "aereo"), vCaminhao = valorFrete(a.fretes, "caminhao"), vMunck = valorFrete(a.fretes, "munck");
     if (fx.aereo) {
       // Sem o frete aéreo informado, estima pela tabela até o Comercial preencher.
@@ -578,16 +582,17 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     }
     if (nViagem) custos.push(linha("estadia", `Refeições em viagem (${nViagem} pessoa(s))`, nViagem * dias, "dia", p.custo_refeicao ?? 0));
     if (vAereo) {
-      custos.push(linha("transporte", `Frete aéreo: passagens da equipe (${nViagem} pessoa(s))`, 1, "total", vAereo));
+      custos.push(linha("transporte", `Frete aéreo: passagens da equipe (${nViagem} pessoa(s); ${qual})`, viagens, "trecho", vAereo));
       if (!fx.aereo) avisosMob.push("Frete aéreo informado, mas a distância indica viagem rodoviária (o veículo continua no custo): confira.");
     }
-    if (vCaminhao) custos.push(linha("transporte", "Frete de caminhão (equipamentos)", 1, "total", vCaminhao));
-    if (vMunck) custos.push(linha("equipamentos", "Caminhão munck", 1, "total", vMunck));
+    if (vCaminhao) custos.push(linha("transporte", `Frete de caminhão (equipamentos; ${qual})`, viagens, "viagem", vCaminhao));
+    if (vMunck) custos.push(linha("equipamentos", `Caminhão munck (${qual})`, viagens, "viagem", vMunck));
     for (const f of FRETES) if (valorFrete(a.fretes, f.chave) == null) avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
     for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
     const { custo, preco } = precificar(p, custos, margemPct);
-    const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`];
+    const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`,
+      viagens === 1 ? "Fretes: só uma mobilização (cobrados uma vez)" : "Fretes: cobrados na mobilização e na desmobilização (× 2)"];
     if (dAj != null && dAj !== fx.dias) memoria.push(`Ajustado pelo Comercial para ${fmt(dAj)} dia(s)${a.justificativa ? `: ${a.justificativa}` : ""}`);
     mobItens.push({
       id: "mobilizacao", tipo: "mobilizacao", titulo: "Mobilização e desmobilização", diasCalculados: fx.dias, dias, memoria,

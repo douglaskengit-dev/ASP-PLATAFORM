@@ -67,6 +67,7 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
         if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e8) return { erro: `${rotulo}: informe um valor em R$ (0 se não houver).` };
         f[chave] = Math.round(n * 100) / 100;
       }
+      if ((a.fretes as Record<string, unknown>).umaMobilizacao === true) f.umaMobilizacao = true;
       if (Object.keys(f).length) r.fretes = f;
     }
     for (const k of ["opcional", "paralelo", "robo", "removido"] as const) {
