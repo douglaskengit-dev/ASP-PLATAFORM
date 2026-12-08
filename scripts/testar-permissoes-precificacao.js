@@ -32,11 +32,11 @@ const P = require(path.join(RAIZ, "lib/asp/permissoes.ts"));
 const { semPermissoes } = require(path.join(RAIZ, "lib/validacao/funcao.ts"));
 const marcas = (m) => ({ ...semPermissoes(), ...m });
 
-test("por perfil: como antes", () => {
+test("por perfil: Admin, Gerência e Comercial veem e alteram", () => {
   for (const perfil of ["admin", "gerencia", "comercial"]) assert.equal(P.podeVerPrecificacaoUsuario({ perfil }), true, perfil);
   for (const perfil of ["operacoes", "editor", "visualizador"]) assert.equal(P.podeVerPrecificacaoUsuario({ perfil }), false, perfil);
-  for (const perfil of ["admin", "gerencia"]) assert.equal(P.podeEditarPrecificacaoUsuario({ perfil }), true, perfil);
-  for (const perfil of ["comercial", "operacoes"]) assert.equal(P.podeEditarPrecificacaoUsuario({ perfil }), false, perfil);
+  for (const perfil of ["admin", "gerencia", "comercial"]) assert.equal(P.podeEditarPrecificacaoUsuario({ perfil }), true, perfil);
+  for (const perfil of ["operacoes", "editor", "visualizador"]) assert.equal(P.podeEditarPrecificacaoUsuario({ perfil }), false, perfil);
   assert.equal(P.podeVerPrecificacaoUsuario(null), false);
 });
 
@@ -44,7 +44,7 @@ test("pela função: ver e alterar somam ao perfil", () => {
   const ver = { perfil: "operacoes", funcao: "Coordenador", permissoesFuncao: marcas({ pode_ver_precificacao: true }) };
   assert.equal(P.podeVerPrecificacaoUsuario(ver), true);
   assert.equal(P.podeEditarPrecificacaoUsuario(ver), false);
-  const alt = { perfil: "comercial", funcao: "Coordenador", permissoesFuncao: marcas({ pode_editar_precificacao: true }) };
+  const alt = { perfil: "operacoes", funcao: "Coordenador", permissoesFuncao: marcas({ pode_editar_precificacao: true }) };
   assert.equal(P.podeEditarPrecificacaoUsuario(alt), true);
   assert.equal(P.podeVerPrecificacaoUsuario({ ...alt, perfil: "operacoes" }), true, "quem altera também vê");
 });

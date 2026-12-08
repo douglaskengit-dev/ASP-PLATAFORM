@@ -26,7 +26,7 @@ export const GRUPOS_PRECIFICACAO: { grupo: string; titulo: string; descricao: st
   { grupo: "percentuais", titulo: "Percentuais", descricao: "Preço = custo ÷ (1 − impostos − comissão − negociação − margem). Margens em % do preço de venda." },
 ];
 
-export const PERFIS_EDITAM_PRECIFICACAO = ["admin", "gerencia"];
+export const PERFIS_EDITAM_PRECIFICACAO = ["admin", "gerencia", "comercial"];
 export const PERFIS_VEEM_PRECIFICACAO = ["admin", "gerencia", "comercial"];
 export const podeEditarPrecificacao = (perfil: string | null | undefined) => !!perfil && PERFIS_EDITAM_PRECIFICACAO.includes(perfil);
 export const podeVerPrecificacao = (perfil: string | null | undefined) => !!perfil && PERFIS_VEEM_PRECIFICACAO.includes(perfil);
