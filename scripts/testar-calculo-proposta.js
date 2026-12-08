@@ -509,3 +509,28 @@ test("download: nome com travessão e acento vira header válido", () => {
   assert.match(h, /filename="Calculo ASP - Industria Exemplo S\.A\. - Itu SP x \.xlsx"/);
   assert.match(h, /filename\*=UTF-8''C%C3%A1lculo/);
 });
+
+test("ponto de energia: pergunta do Comercial, fora do link do cliente", () => {
+  const { definicaoDoCliente, respostasInternas, caminhoInterno, normalizarRespostas, camposDe } = require(path.join(RAIZ, "lib/questionarios/definicoes.ts"));
+  for (const [tipo, def] of Object.entries(QUESTIONARIOS)) {
+    const todos = camposDe(def).map((c) => c.id);
+    assert.ok(todos.includes("seg_energia"), `${tipo}: tem a pergunta`);
+    const cli = definicaoDoCliente(def);
+    assert.ok(!camposDe(cli).some((c) => c.id === "seg_energia"), `${tipo}: fora do link do cliente`);
+    assert.equal(camposDe(cli).length, todos.length - 1, `${tipo}: só ela sai`);
+    assert.ok(cli.secoes.every((s) => s.campos.length), `${tipo}: sem seção vazia`);
+    // O cliente não vê a falta da pergunta interna; o Comercial vê.
+    assert.ok(!pendencias(cli, {}).some((p) => p.campo === "seg_energia"));
+    assert.ok(pendencias(def, {}).some((p) => p.campo === "seg_energia" && p.tipo === "falta"));
+    assert.ok(caminhoInterno(def, "seg_energia") && caminhoInterno(def, "seg_energia__detalhe") && !caminhoInterno(def, "seg_agua"));
+  }
+  // Ao salvar pelo link, o cliente não muda nem apaga a resposta do Comercial.
+  const def = QUESTIONARIOS.agua;
+  const antes = { seg_energia: "sim", seg_energia__detalhe: "220", seg_agua: "nao" };
+  const doCliente = normalizarRespostas(definicaoDoCliente(def), { seg_energia: "nao", seg_agua: "sim" });
+  assert.equal(doCliente.seg_energia, undefined);
+  const gravado = { ...doCliente, ...respostasInternas(def, antes) };
+  assert.equal(gravado.seg_energia, "sim");
+  assert.equal(gravado.seg_energia__detalhe, "220");
+  assert.equal(gravado.seg_agua, "sim");
+});

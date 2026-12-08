@@ -3,7 +3,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { enviarPushParaUsuarios } from "@/lib/push/send";
 import { buscarPorToken as buscar, editavelPeloCliente, tokenValido } from "@/lib/questionarios/api";
 import { listarAnexos } from "@/lib/questionarios/anexos";
-import { normalizarRespostas, QUESTIONARIOS, type TipoQuestionario } from "@/lib/questionarios/definicoes";
+import { definicaoDoCliente, normalizarRespostas, QUESTIONARIOS, respostasInternas, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 export const runtime = "nodejs";
 
@@ -43,7 +43,8 @@ export async function POST(req: NextRequest, { params }: { params: { token: stri
     return NextResponse.json({ erro: "Este questionário já está em análise pela ASP e não pode mais ser alterado." }, { status: 409 });
   }
   const def = QUESTIONARIOS[q.tipo as TipoQuestionario];
-  const respostas = normalizarRespostas(def, corpo.respostas);
+  // O cliente só responde as perguntas do link; as internas (do Comercial) ficam como estavam.
+  const respostas = { ...normalizarRespostas(definicaoDoCliente(def), corpo.respostas), ...respostasInternas(def, q.respostas as Respostas) };
   const enviar = corpo.enviar === true;
   const agora = new Date().toISOString();
   const mud: Record<string, unknown> = { respostas, atualizado_em: agora };

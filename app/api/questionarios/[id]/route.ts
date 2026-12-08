@@ -6,7 +6,7 @@ import { MSG_MIGRACAO_QUESTIONARIOS } from "@/lib/questionarios/api";
 import { listarAnexos } from "@/lib/questionarios/anexos";
 import { cartaoCadastro, respostasQueValem } from "@/lib/orgaos/pre-cadastro-api";
 import { removerArquivos } from "@/lib/processos/arquivos";
-import { diferencas, normalizarRespostas, QUESTIONARIOS, valorNoCaminho, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
+import { caminhoInterno, diferencas, normalizarRespostas, QUESTIONARIOS, valorNoCaminho, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 export const runtime = "nodejs";
 
@@ -86,13 +86,15 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
     case "corrigir": {
       if (q.situacao !== "em_revisao") return NextResponse.json({ erro: "Inicie (ou reabra) a revisão para corrigir." }, { status: 409 });
-      const motivo = typeof corpo.motivo === "string" ? corpo.motivo.trim() : "";
-      if (!motivo) return NextResponse.json({ erro: "Informe o motivo das correções." }, { status: 400 });
+      let motivo = typeof corpo.motivo === "string" ? corpo.motivo.trim() : "";
       if (motivo.length > 1000) return NextResponse.json({ erro: "Motivo muito longo (máximo 1.000 caracteres)." }, { status: 400 });
       const nova = normalizarRespostas(def, corpo.revisao);
       const atual = (q.revisao || normalizarRespostas(def, q.respostas)) as Respostas;
       const mud = diferencas(def, atual, nova);
       if (!mud.length) return NextResponse.json({ erro: "Nenhuma resposta foi alterada." }, { status: 400 });
+      // Perguntas internas são respondidas pelo Comercial: o motivo é opcional.
+      if (!motivo && mud.every((m) => caminhoInterno(def, m.caminho))) motivo = "Respondido pelo Comercial (pergunta interna).";
+      if (!motivo) return NextResponse.json({ erro: "Informe o motivo das correções." }, { status: 400 });
       const linhas = mud.map((m) => ({
         questionario_id: q.id, campo: m.caminho, valor_cliente: valorNoCaminho(q.respostas as Respostas, m.caminho) ?? null,
         valor_revisado: m.depois ?? null, motivo, corrigido_por: profile.id,
