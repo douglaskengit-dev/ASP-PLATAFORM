@@ -57,6 +57,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const r = recalcular(base);
   const t = transicao(acao, { situacao: p.situacao, perfil: profile.perfil, abaixoMinimo: r.totais.abaixoMinimo });
   if ("erro" in t) return NextResponse.json({ erro: t.erro }, { status: 409 });
+  // Fretes (caminhão, munck, aéreo) informados pelo Comercial em cada proposta.
+  if ((acao === "pedir_aprovacao" || acao === "aprovar" || acao === "enviar") && r.fretesPendentes.length)
+    return NextResponse.json({ erro: `Preencha na proposta: ${r.fretesPendentes.join(", ")} (0 se não houver).` }, { status: 400 });
   if (acao !== "cancelar" && r.itens.every((i) => i.removido || i.opcional || i.tipo !== "servico"))
     return NextResponse.json({ erro: "A proposta não tem nenhum serviço no total." }, { status: 400 });
 
