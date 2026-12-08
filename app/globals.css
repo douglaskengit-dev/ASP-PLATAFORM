@@ -1486,9 +1486,10 @@ details.val-resumo > summary:focus-visible { outline: 2px solid var(--primaria);
 /* Matriz "Permissões por função": células de marcar centralizadas. */
 .matriz-permissoes th.matriz-col, .matriz-permissoes td.matriz-cel { text-align: center; vertical-align: middle; }
 .matriz-permissoes th.matriz-col { min-width: 120px; text-transform: none; letter-spacing: 0; font-size: var(--fs-xs); }
-.matriz-permissoes td.matriz-cel input { width: 20px; height: 20px; cursor: pointer; }
+.matriz-permissoes td.matriz-cel input { width: 24px; height: 24px; cursor: pointer; }
+.matriz-permissoes .matriz-col-marcador { border-left: 2px solid var(--borda); }
 .matriz-permissoes tr.matriz-alterada td { background: var(--aviso-bg); }
-.matriz-permissoes tr.matriz-inativa td:first-child { color: var(--cinza); }
+.matriz-permissoes tr.matriz-inativa th.matriz-linha { color: var(--cinza); font-style: italic; }
 .matriz-ajuda { display: block; font-weight: 400; color: var(--cinza); margin-top: 2px; }
 .funcao-ordem { display: inline-flex; gap: 4px; }
 /* Coluna "Função" fixa ao rolar a matriz na horizontal (celular). */
@@ -1500,6 +1501,18 @@ details.val-resumo > summary:focus-visible { outline: 2px solid var(--primaria);
   text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); color: var(--texto); min-width: 110px;
 }
 .matriz-permissoes tr.matriz-alterada th.matriz-linha { background: var(--aviso-bg); }
+/* Celular: a tabela larga vira um cartão por função. */
+.matriz-cartoes { display: none; }
+@media (max-width: 640px) {
+  .matriz-permissoes, .rolagem-x:has(> .matriz-permissoes) { display: none; }
+  .matriz-cartoes { display: flex; flex-direction: column; gap: 10px; }
+}
+.matriz-cartao { border: 1px solid var(--borda); border-radius: var(--raio); padding: 8px 12px 10px; margin: 0; }
+.matriz-cartao legend { font-weight: 600; padding: 0 4px; }
+.matriz-cartao.matriz-alterada { background: var(--aviso-bg); }
+.matriz-cartao.matriz-inativa legend { color: var(--cinza); font-style: italic; }
+.matriz-cartao-item { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 6px 0; cursor: pointer; }
+.matriz-cartao-item input { width: 24px; height: 24px; flex-shrink: 0; margin: 0; }
 
 /* Robô ASP do Assistente (RoboAssistente.tsx) */
 .robo-corpo { transform-origin: 50% 92%; }

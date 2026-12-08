@@ -85,7 +85,9 @@ interface Confirmacao {
   acao: () => Promise<void>;
 }
 
-export function AbaFuncoes({ estado, onMudou, onPendentes }: { estado: EstadoFuncoes; onMudou: () => void; onPendentes?: (n: number) => void }) {
+/** `onMudou(usuarios)`: avisa a tela de usuários; `usuarios = true` quando a
+ *  mudança mexe nos usuários (renomear/desativar função), para recarregá-los. */
+export function AbaFuncoes({ estado, onMudou, onPendentes }: { estado: EstadoFuncoes; onMudou: (usuarios?: boolean) => void; onPendentes?: (n: number) => void }) {
   const { funcoes, setFuncoes, carregando, erro, tabelaAusente, carregar } = estado;
   const lista = useMemo(() => ordenarFuncoes(funcoes), [funcoes]);
 
@@ -149,6 +151,7 @@ export function AbaFuncoes({ estado, onMudou, onPendentes }: { estado: EstadoFun
 
   async function patch(f: FuncaoAdmin, campos: Record<string, unknown>, campoPadrao: string, ok: string): Promise<boolean> {
     setOcupado(f.id);
+    let mexeUsuarios = false;
     try {
       const resp = await fetch(`/api/admin/funcoes/${f.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -156,10 +159,11 @@ export function AbaFuncoes({ estado, onMudou, onPendentes }: { estado: EstadoFun
       });
       const dados = await lerJson(resp);
       if (!resp.ok) { marcar(f.id, { r: resultadoDaApi(dados, campoPadrao), conflito: !!dados.conflitoVersao }); return false; }
+      mexeUsuarios = typeof campos.nome === "string" && campos.nome !== f.nome;
       setFuncoes((prev) => prev.map((x) => (x.id === f.id ? { ...x, ...dados.funcao } : x)));
       const n = dados.usuariosAtualizados || 0;
       marcar(f.id, { r: novoResultado(), ok: n ? `${ok} ${textoUsuarios(n)} ${n === 1 ? "atualizado" : "atualizados"}.` : ok });
-      onMudou();
+      onMudou(mexeUsuarios);
       return true;
     } catch {
       marcar(f.id, { r: resultadoDaApi({ erro: "Sem conexão com o servidor. Tente de novo." }, campoPadrao) });
@@ -434,7 +438,7 @@ function marcasDe(f: FuncaoRef): Marcas {
 }
 
 export function AbaPermissoes({ estado, onMudou, onPendentes }: {
-  estado: EstadoFuncoes; onMudou: () => void; onPendentes?: (n: number) => void;
+  estado: EstadoFuncoes; onMudou: (usuarios?: boolean) => void; onPendentes?: (n: number) => void;
 }) {
   const { funcoes, setFuncoes, carregando, erro, tabelaAusente, marcasAusentes, carregar } = estado;
   const lista = useMemo(() => ordenarFuncoes(funcoes), [funcoes]);
@@ -488,10 +492,27 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
     }
   }
 
-  /** Conflito: pega a versão nova do banco e descarta o rascunho. */
+  /** Conflito: pega a versão nova do banco. Descarta só as marcações das
+   *  funções que outro administrador alterou; as demais continuam marcadas
+   *  para salvar de novo. */
   function recarregar() {
-    if (conflito && conflito.length) setFuncoes(conflito); else carregar();
-    setRascunho({});
+    if (conflito && conflito.length) {
+      const novas = new Map(conflito.map((f) => [f.id, f]));
+      const mudaram = funcoes.filter((f) => novas.get(f.id)?.updated_at !== f.updated_at).map((f) => f.id);
+      setFuncoes(conflito);
+      setRascunho((prev) => {
+        const n: Record<string, Marcas> = {};
+        Object.entries(prev).forEach(([id, m]) => { if (novas.has(id) && !mudaram.includes(id)) n[id] = m; });
+        return n;
+      });
+      const nomes = mudaram.map((id) => funcoes.find((f) => f.id === id)?.nome).filter(Boolean);
+      setOk(nomes.length
+        ? `Atualizado. Refaça as marcações de: ${nomes.join(", ")}. As demais continuam marcadas — clique em Salvar.`
+        : "Atualizado. Suas marcações continuam — clique em Salvar.");
+    } else {
+      carregar();
+      setRascunho({});
+    }
     setConflito(null);
     setErroSalvar(null);
   }
@@ -523,9 +544,12 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
               <tr>
                 <th scope="col">Função</th>
                 {PERMISSOES_FUNCAO.map((p) => (
-                  <th key={p.chave} scope="col" className="matriz-col">
+                  <th key={p.chave} scope="col" title={p.ajuda}
+                    className={`matriz-col${p.chave === "lideranca_equipe" ? " matriz-col-marcador" : ""}`}>
                     {p.rotulo}
-                    <span className="matriz-ajuda">{p.ajuda}</span>
+                    <span className="matriz-ajuda">
+                      {p.chave === "lideranca_equipe" ? "Marcador (não é permissão)" : p.perfisSempre ? `Já têm: ${p.perfisSempre}` : "Só pela função"}
+                    </span>
                   </th>
                 ))}
               </tr>
@@ -542,7 +566,7 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
                       <span className="matriz-ajuda">{textoUsuarios(f.usuarios)}{mudou ? " · alterada" : ""}</span>
                     </th>
                     {PERMISSOES_FUNCAO.map((p) => (
-                      <td key={p.chave} className="matriz-cel">
+                      <td key={p.chave} className={`matriz-cel${p.chave === "lideranca_equipe" ? " matriz-col-marcador" : ""}`}>
                         <input type="checkbox" checked={m[p.chave]}
                           disabled={tabelaAusente || salvando || marcasAusentes.includes(p.chave)}
                           aria-label={`${f.nome}: ${p.rotulo}`} onChange={() => alternar(f, p.chave)} />
@@ -554,6 +578,35 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
             </tbody>
           </table>
         </div>
+        {/* Celular: um cartão por função, com as marcações em lista. */}
+        <div className="matriz-cartoes">
+          {lista.map((f) => {
+            const m = rascunho[f.id] || marcasDe(f);
+            const mudou = alteradas.includes(f);
+            return (
+              <fieldset key={f.id} className={`matriz-cartao${mudou ? " matriz-alterada" : ""}${f.ativo ? "" : " matriz-inativa"}`}>
+                <legend>
+                  {f.nome}
+                  {!f.ativo && <span className="chip chip-neutro" style={{ marginLeft: 6 }}>desativada</span>}
+                  <span className="matriz-ajuda">{textoUsuarios(f.usuarios)}{mudou ? " · alterada" : ""}</span>
+                </legend>
+                {PERMISSOES_FUNCAO.map((p) => (
+                  <label key={p.chave} className="matriz-cartao-item">
+                    <input type="checkbox" checked={m[p.chave]}
+                      disabled={tabelaAusente || salvando || marcasAusentes.includes(p.chave)}
+                      onChange={() => alternar(f, p.chave)} />
+                    <span>
+                      {p.rotulo}
+                      <span className="matriz-ajuda">
+                        {p.chave === "lideranca_equipe" ? "Marcador (não é permissão)" : p.perfisSempre ? `Já têm pela Área: ${p.perfisSempre}` : "Só pela função"}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            );
+          })}
+        </div>
         <div className="actions">
           <button type="button" className="btn" onClick={salvar} disabled={tabelaAusente || salvando || alteradas.length === 0}>
             {salvando ? "Salvando..." : alteradas.length ? `Salvar permissões (${alteradas.length})` : "Salvar permissões"}
@@ -561,14 +614,14 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
           {alteradas.length > 0 && !salvando && (
             <button type="button" className="btn secondary" onClick={() => { setRascunho({}); setErroSalvar(null); }}>Descartar alterações</button>
           )}
-          {ok && <span className="msg ok">{ok}</span>}
+          {ok && <span className="msg ok" role="status">{ok}</span>}
         </div>
         {erroSalvar && (
           <div className="val-resumo" role="alert" style={{ marginTop: 8 }}>
             <strong className="val-erro">⛔ {erroSalvar}</strong>
             {conflito && (
               <div className="actions" style={{ marginTop: 6 }}>
-                <button type="button" className="btn secondary" onClick={recarregar}>Recarregar (descarta suas marcações)</button>
+                <button type="button" className="btn secondary" onClick={recarregar}>Atualizar (mantém as marcações que não conflitaram)</button>
               </div>
             )}
           </div>
@@ -576,12 +629,15 @@ export function AbaPermissoes({ estado, onMudou, onPendentes }: {
       </section>
 
       <section className="card">
-        <h2>Quem já tem esses direitos pela Área / Acesso</h2>
-        <p className="detalhe" style={{ marginTop: 0 }}>Independentemente da função, estes perfis sempre podem:</p>
+        <h2>O que cada marcação libera</h2>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           {PERMISSOES_FUNCAO.map((p) => (
-            <li key={p.chave}>
-              <strong>{p.rotulo}:</strong> {p.perfisSempre || "nenhum perfil — só pela função."}
+            <li key={p.chave} style={{ marginBottom: 4 }}>
+              <strong>{p.rotulo}:</strong> {p.ajuda}{" "}
+              <span className="detalhe">
+                {p.chave === "lideranca_equipe" ? "(Marcador, não é permissão.)"
+                  : p.perfisSempre ? `Já têm pela Área / Acesso: ${p.perfisSempre}.` : "Nenhuma Área tem sempre — só pela função."}
+              </span>
             </li>
           ))}
         </ul>

@@ -460,7 +460,7 @@ Proteções: e-mail não se repete; você não pode rebaixar, desativar ou exclu
 
 **Funções**: crie, renomeie (os usuários são atualizados), reordene, desative ou reative funções. Cada uma tem o **nome no RDO** (ex.: "Técnico de operações"). Uma função em uso não pode ser excluída, só desativada.
 
-**Permissões por função**: uma matriz de caixas. Marque e clique em **Salvar**.
+**Permissões por função**: uma matriz de caixas. Marque e clique em Salvar. Abaixo de cada permissão aparece quem já a tem pela Área / Acesso; a última coluna, Conta como liderança, é só um marcador. No celular, cada função vira um cartão. Se outro administrador alterou uma função ao mesmo tempo, Atualizar descarta só as marcações dela; as demais continuam para salvar de novo.
 
 - **Permissão** — **Libera**
 - Aprovar medição — Botão Aprovar medição nas coletas
