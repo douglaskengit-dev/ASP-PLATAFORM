@@ -26,7 +26,7 @@ import { MensagensCampo, ResumoValidacao } from "@/app/components/MensagensCampo
 import { AbaFuncoes, AbaPermissoes, opcoesFuncao, useFuncoesAdmin } from "@/app/components/AdminFuncoesConteudo";
 import {
   addAviso, addErro, checarAlteracaoAcesso, dataHoraCurta, ehPerfilLegado, mesclar, nomeCompletoValido,
-  normalizarEspacos, novoResultado, ROTULOS_USUARIO, SENHA_MINIMA, temErros, validarUsuario, VALIDADE_LINK_TEXTO,
+  normalizarEspacos, normalizarTexto, novoResultado, ROTULOS_USUARIO, SENHA_MINIMA, temErros, validarUsuario, VALIDADE_LINK_TEXTO,
   type FuncaoRef, type ResultadoValidacao, type TipoLinkAcesso, lerJson, resultadoDaApi,
 } from "@/lib/validacao";
 
@@ -114,6 +114,26 @@ function textoConvite(a: ResumoAcesso | undefined): string | null {
   return `${verbo} ${dataHoraCurta(c.criadoEm)} · ${status}${c.envio !== "enviado" && c.envio !== "pendente" ? " · e-mail não enviado" : ""}`;
 }
 
+/** Situação do usuário para o selo e o filtro da lista. */
+type StatusUsuario = "ativo" | "inativo" | "convite-pendente" | "convite-expirado" | "nunca-entrou";
+const STATUS_USUARIO: Record<StatusUsuario, { rotulo: string; chip: string }> = {
+  "ativo": { rotulo: "Ativo", chip: "chip-sucesso" },
+  "convite-pendente": { rotulo: "Convite pendente", chip: "chip-aviso" },
+  "convite-expirado": { rotulo: "Convite expirado", chip: "chip-perigo" },
+  "nunca-entrou": { rotulo: "Nunca entrou", chip: "chip-pendente" },
+  "inativo": { rotulo: "Inativo", chip: "chip-neutro" },
+};
+function statusDoUsuario(u: Profile, a: ResumoAcesso | undefined): StatusUsuario {
+  if (!u.ativo) return "inativo";
+  if (a?.loginConhecido && !a.ultimoLogin) {
+    if (a.convite?.status === "pendente") return "convite-pendente";
+    if (a.convite?.status === "expirado" || a.convite?.status === "invalidado") return "convite-expirado";
+    return "nunca-entrou";
+  }
+  return "ativo";
+}
+const POR_PAGINA = 10;
+
 /** Resultado do envio: ✓ enviado, ou ⚠️ motivo + Reenviar + Copiar link. */
 function AvisoEnvio({ envio, email, onReenviar, reenviando }: {
   envio: EnvioLink; email: string; onReenviar?: () => void; reenviando?: boolean;
@@ -190,6 +210,8 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
   const [envios, setEnvios] = useState<Record<string, EnvioLink & { email: string }>>({});
   const [enviandoLink, setEnviandoLink] = useState<string | null>(null);
   /** Convite do usuário recém-criado. */
+  // Último usuário criado nesta tela: vai para o topo da lista, já aberto.
+  const [recemCriado, setRecemCriado] = useState<string | null>(null);
   const [conviteCriado, setConviteCriado] = useState<(EnvioLink & { id: string; email: string }) | null>(null);
   /** Erro/aviso geral (carregar a lista) — os de cada usuário ficam na linha. */
   const [erro, setErro] = useState<string | null>(null);
@@ -233,28 +255,46 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
   const [pendentesFuncoes, setPendentesFuncoes] = useState(0);
 
   // D31: filtros da lista de usuários cadastrados + paginação "ver mais".
-  const [filtroNome, setFiltroNome] = useState("");
-  const [filtroEmail, setFiltroEmail] = useState("");
+  // Busca única (nome ou e-mail, sem diferenciar acento/maiúscula) + Área,
+  // Função e situação. Ordem por nome; o recém-criado aparece primeiro.
+  const [busca, setBusca] = useState("");
   const [filtroPerfil, setFiltroPerfil] = useState("");
-  const [qtdVisivel, setQtdVisivel] = useState(5);
+  const [filtroFuncao, setFiltroFuncao] = useState("");
+  const [filtroStatus, setFiltroStatus] = useState<"" | StatusUsuario>("");
+  const [qtdVisivel, setQtdVisivel] = useState(POR_PAGINA);
+  // Linhas abertas para edição (fechadas mostram só o resumo).
+  const [abertos, setAbertos] = useState<Record<string, true>>({});
+  const alternarAberto = (id: string) =>
+    setAbertos((prev) => { const n = { ...prev }; if (n[id]) delete n[id]; else n[id] = true; return n; });
 
   const usuariosFiltrados = useMemo(() => {
-    const nomeBusca = filtroNome.trim().toLowerCase();
-    const emailBusca = filtroEmail.trim().toLowerCase();
-    return usuarios.filter((u) => {
-      if (nomeBusca && !(u.nome_completo || "").toLowerCase().includes(nomeBusca)) return false;
-      if (emailBusca && !u.email.toLowerCase().includes(emailBusca)) return false;
+    const termo = normalizarTexto(busca);
+    const lista = usuarios.filter((u) => {
+      if (termo && !normalizarTexto(`${u.nome_completo || ""} ${u.email}`).includes(termo)) return false;
       if (filtroPerfil && u.perfil !== filtroPerfil) return false;
+      if (filtroFuncao === "-" ? !!u.funcao : filtroFuncao && u.funcao !== filtroFuncao) return false;
+      if (filtroStatus && statusDoUsuario(u, acesso[u.id]) !== filtroStatus) return false;
       return true;
     });
-  }, [usuarios, filtroNome, filtroEmail, filtroPerfil]);
+    const chave = (u: Profile) => normalizarTexto(u.nome_completo || "") || "\uffff" + u.email;
+    return lista.sort((a, b) => {
+      if (a.id === recemCriado) return -1;
+      if (b.id === recemCriado) return 1;
+      return chave(a).localeCompare(chave(b), "pt-BR");
+    });
+  }, [usuarios, busca, filtroPerfil, filtroFuncao, filtroStatus, acesso, recemCriado]);
 
   useEffect(() => {
-    setQtdVisivel(5);
-  }, [filtroNome, filtroEmail, filtroPerfil]);
+    setQtdVisivel(POR_PAGINA);
+  }, [busca, filtroPerfil, filtroFuncao, filtroStatus]);
 
   const usuariosVisiveis = usuariosFiltrados.slice(0, qtdVisivel);
-  const filtrosAtivos = !!(filtroNome || filtroEmail || filtroPerfil);
+  const filtrosAtivos = !!(busca || filtroPerfil || filtroFuncao || filtroStatus);
+  const contagemStatus = useMemo(() => {
+    const c: Partial<Record<StatusUsuario, number>> = {};
+    usuarios.forEach((u) => { const s = statusDoUsuario(u, acesso[u.id]); c[s] = (c[s] || 0) + 1; });
+    return c;
+  }, [usuarios, acesso]);
 
   /** `silencioso`: recarrega sem trocar a tela por "Carregando..." (depois
    *  de mexer nas funções, por exemplo). */
@@ -338,6 +378,7 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
       const emailCriado = novoEmail.trim().toLowerCase();
       setMensagem(`Usuário ${emailCriado} criado.${dados.usuario && !dados.usuario.ativo ? " Marque \"Ativo\" na lista para liberar o acesso." : ""}`);
       if (dados.convite) setConviteCriado({ ...dados.convite, id: dados.id, email: emailCriado });
+      if (dados.id) { setRecemCriado(dados.id); setAbertos((prev) => ({ ...prev, [dados.id]: true })); }
       setNovoEmail("");
       setNovoNome("");
       setNovoPerfil("operacoes");
@@ -626,27 +667,27 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
         <h2>Criar novo usuário</h2>
         <div className="grid">
           <div className="field">
-            <label>E-mail *</label>
-            <input value={novoEmail} onChange={(e) => { setNovoEmail(e.target.value); setRApiCriar(novoResultado()); }}
+            <label htmlFor="novo-email">E-mail *</label>
+            <input id="novo-email" value={novoEmail} onChange={(e) => { setNovoEmail(e.target.value); setRApiCriar(novoResultado()); }}
               type="email" className={invalidoCriar("email")} autoComplete="off" />
             <MensagensCampo r={rCriar} campo="email" mostrarErros={tentouCriar} />
           </div>
           <div className="field">
-            <label>Nome completo *</label>
-            <input value={novoNome} onChange={(e) => { setNovoNome(e.target.value); setRApiCriar(novoResultado()); }}
+            <label htmlFor="novo-nome">Nome completo *</label>
+            <input id="novo-nome" value={novoNome} onChange={(e) => { setNovoNome(e.target.value); setRApiCriar(novoResultado()); }}
               placeholder="Nome e sobrenome" className={invalidoCriar("nomeCompleto")} />
             <MensagensCampo r={rCriar} campo="nomeCompleto" mostrarErros={tentouCriar} />
           </div>
           <div className="field">
-            <label>Área / Acesso *</label>
-            <select value={novoPerfil} onChange={(e) => { setNovoPerfil(e.target.value); setRApiCriar(novoResultado()); }} className={invalidoCriar("perfil")}>
+            <label htmlFor="novo-perfil">Área / Acesso *</label>
+            <select id="novo-perfil" value={novoPerfil} onChange={(e) => { setNovoPerfil(e.target.value); setRApiCriar(novoResultado()); }} className={invalidoCriar("perfil")}>
               {PERFIS_ACESSO.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
             </select>
             <MensagensCampo r={rCriar} campo="perfil" mostrarErros={tentouCriar} />
           </div>
           <div className="field">
-            <label>Função</label>
-            <select value={novaFuncao} onChange={(e) => { setNovaFuncao(e.target.value); setRApiCriar(novoResultado()); }} className={invalidoCriar("funcao")}>
+            <label htmlFor="nova-funcao">Função</label>
+            <select id="nova-funcao" value={novaFuncao} onChange={(e) => { setNovaFuncao(e.target.value); setRApiCriar(novoResultado()); }} className={invalidoCriar("funcao")}>
               <option value="">— Selecione —</option>
               {opcoesFuncao(funcoesCad || []).map((o) => <option key={o.nome} value={o.nome}>{o.rotulo}</option>)}
             </select>
@@ -660,15 +701,15 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
         </p>
         <p className="detalhe" style={{ marginTop: 6 }}>
           ✉️ O usuário recebe por e-mail o convite <strong>“Criar minha senha”</strong> (válido por 24 horas, uso único).
-          Ninguém — nem o administrador — fica sabendo a senha.
+          A pessoa cria a própria senha; o sistema não mostra senhas a ninguém. (Em último caso, o administrador
+          pode definir uma em “Redefinir senha” e repassá-la por um canal seguro.)
         </p>
         <ResumoValidacao r={rCriar} rotulos={ROTULOS_USUARIO} mostrarErros={tentouCriar} />
         <div className="actions">
           <button className="btn" onClick={criarUsuario} disabled={criando}>
             {criando ? "Criando..." : "Criar usuário"}
           </button>
-          {erroCriar && <span className="msg erro">{erroCriar}</span>}
-          {mensagem && <span className="msg ok">{mensagem}</span>}
+          {erroCriar && <span className="msg erro" role="alert">{erroCriar}</span>}
         </div>
         {conviteCriado && (
           <AvisoEnvio envio={conviteCriado} email={conviteCriado.email}
@@ -682,7 +723,8 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
           <h2>Usuários cadastrados ({usuariosFiltrados.length}{filtrosAtivos ? ` de ${usuarios.length}` : ""})</h2>
         </div>
 
-        {erro && <p className="msg erro">{erro}</p>}
+        {erro && <p className="msg erro" role="alert">{erro}</p>}
+        {mensagem && <p className="msg ok" role="status">✓ {mensagem}</p>}
         {linhasComErro.length > 0 && (
           <div className="val-resumo" role="status">
             <strong className="val-erro">⛔ Não gravado:</strong>
@@ -695,17 +737,30 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
         )}
 
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 16px" }}>
-          <div className="field" style={{ minWidth: 160, marginBottom: 0 }}>
-            <label>Nome</label>
-            <input value={filtroNome} onChange={(e) => setFiltroNome(e.target.value)} placeholder="Buscar por nome" />
+          <div className="field" style={{ minWidth: 200, flex: "1 1 220px", marginBottom: 0 }}>
+            <label htmlFor="filtro-busca">Buscar</label>
+            <input id="filtro-busca" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Nome ou e-mail" />
           </div>
-          <div className="field" style={{ minWidth: 160, marginBottom: 0 }}>
-            <label>E-mail</label>
-            <input value={filtroEmail} onChange={(e) => setFiltroEmail(e.target.value)} placeholder="Buscar por e-mail" />
+          <div className="field" style={{ minWidth: 150, marginBottom: 0 }}>
+            <label htmlFor="filtro-status">Situação</label>
+            <select id="filtro-status" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value as "" | StatusUsuario)}>
+              <option value="">Todas</option>
+              {(Object.keys(STATUS_USUARIO) as StatusUsuario[]).map((s) => (
+                <option key={s} value={s}>{STATUS_USUARIO[s].rotulo} ({contagemStatus[s] || 0})</option>
+              ))}
+            </select>
           </div>
-          <div className="field" style={{ minWidth: 160, marginBottom: 0 }}>
-            <label>Área / Acesso</label>
-            <select value={filtroPerfil} onChange={(e) => setFiltroPerfil(e.target.value)}>
+          <div className="field" style={{ minWidth: 150, marginBottom: 0 }}>
+            <label htmlFor="filtro-funcao">Função</label>
+            <select id="filtro-funcao" value={filtroFuncao} onChange={(e) => setFiltroFuncao(e.target.value)}>
+              <option value="">Todas</option>
+              <option value="-">— Sem função —</option>
+              {opcoesFuncao(funcoesCad || []).map((o) => <option key={o.nome} value={o.nome}>{o.rotulo}</option>)}
+            </select>
+          </div>
+          <div className="field" style={{ minWidth: 150, marginBottom: 0 }}>
+            <label htmlFor="filtro-perfil">Área / Acesso</label>
+            <select id="filtro-perfil" value={filtroPerfil} onChange={(e) => setFiltroPerfil(e.target.value)}>
               <option value="">Todos</option>
               {PERFIS_ACESSO.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
               <option value="editor">Editor (legado)</option>
@@ -713,14 +768,14 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
             </select>
           </div>
           {filtrosAtivos && (
-            <button type="button" className="btn-doc" onClick={() => { setFiltroNome(""); setFiltroEmail(""); setFiltroPerfil(""); }}>
+            <button type="button" className="btn-doc" onClick={() => { setBusca(""); setFiltroPerfil(""); setFiltroFuncao(""); setFiltroStatus(""); }}>
               Limpar filtros
             </button>
           )}
         </div>
 
         {usuariosFiltrados.length === 0 && (
-          <p className="vazio">Nenhum usuário encontrado com esses filtros.</p>
+          <p className="vazio">{filtrosAtivos ? "Nenhum usuário encontrado com esses filtros." : "Nenhum usuário cadastrado."}</p>
         )}
 
         {usuariosVisiveis.map((u) => {
@@ -741,21 +796,31 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
           const nuncaEntrou = !!ac?.loginConhecido && !ac.ultimoLogin;
           const envio = envios[u.id];
           const ocupado = !!gravando[u.id];
+          const status = statusDoUsuario(u, ac);
+          // Aberto: pedido pelo admin, ou com algo a mostrar (erro, aviso, nome em edição, envio).
+          const aberto = !!abertos[u.id] || !!estado || nomes[u.id] !== undefined || !!envio || ocupado;
           const explicacao = souEu
             ? "Você não pode mudar o próprio acesso, se desativar nem se excluir — peça a outro administrador."
             : bloqueioPerfil?.erro || travaAtivo?.erro || null;
           return (
             <div className="item-analise" key={u.id}>
-              <div className="item-analise-cabecalho">
-                <span className="etapa-badge">{u.email}</span>
-                <span>
-                  {u.nome_completo || <em>sem nome</em>}
-                  {u.funcao ? ` · ${u.funcao}` : ""}
-                  {AREA_POR_PERFIL[u.perfil] ? ` · ${AREA_POR_PERFIL[u.perfil]}` : ""}
-                  {souEu ? " · você" : ""}
-                  {!u.ativo ? " · inativo" : ""}
-                </span>
+              <div className="usuario-resumo">
+                <div className="usuario-resumo-texto">
+                  <strong>{u.nome_completo || <em>sem nome</em>}{souEu ? " (você)" : ""}</strong>
+                  <span className="detalhe">{u.email}</span>
+                  <span className="usuario-chips">
+                    <span className={`chip ${STATUS_USUARIO[status].chip}`}>{STATUS_USUARIO[status].rotulo}</span>
+                    <span className="chip chip-info">{AREA_POR_PERFIL[u.perfil] || `${u.perfil} (legado)`}</span>
+                    {u.funcao ? <span className="chip chip-neutro">{u.funcao}</span> : <span className="chip chip-neutro">sem função</span>}
+                  </span>
+                </div>
+                <button type="button" className="btn-doc" aria-expanded={aberto} aria-controls={`usuario-${u.id}`}
+                  onClick={() => alternarAberto(u.id)}
+                  aria-label={`${aberto ? "Fechar" : "Editar"} ${u.nome_completo || u.email}`}>
+                  {aberto ? "Fechar ▴" : "Editar ▾"}
+                </button>
               </div>
+              {aberto && (<div id={`usuario-${u.id}`}>
               {(statusConvite || nuncaEntrou) && (
                 <p className="detalhe" style={{ margin: "6px 0 0" }}>
                   {statusConvite ? `✉️ ${statusConvite}` : "Ainda não acessou o sistema."}
@@ -763,8 +828,8 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
               )}
               <div className="grid" style={{ marginTop: 8 }}>
                 <div className="field">
-                  <label>Nome completo</label>
-                  <input
+                  <label htmlFor={`${u.id}-nome`}>Nome completo</label>
+                  <input id={`${u.id}-nome`}
                     value={nomes[u.id] ?? (u.nome_completo || "")}
                     placeholder="Nome e sobrenome"
                     className={rNome && temErros(rNome) ? "val-invalido" : undefined}
@@ -779,8 +844,8 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
                   <MensagensCampo r={rLinha} campo="nomeCompleto" />
                 </div>
                 <div className="field">
-                  <label>Área / Acesso</label>
-                  <select value={u.perfil} disabled={!!bloqueioPerfil || ocupado}
+                  <label htmlFor={`${u.id}-perfil`}>Área / Acesso</label>
+                  <select id={`${u.id}-perfil`} value={u.perfil} disabled={!!bloqueioPerfil || ocupado}
                     title={bloqueioPerfil?.erro}
                     onChange={(e) => setMudarArea({ u, novo: e.target.value })}>
                     {PERFIS_ACESSO.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
@@ -789,16 +854,16 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
                   <MensagensCampo r={rLinha} campo="perfil" />
                 </div>
                 <div className="field">
-                  <label>Função</label>
-                  <select value={u.funcao || ""} disabled={ocupado} onChange={(e) => atualizarUsuario(u, { funcao: e.target.value || null }, "funcao")}>
+                  <label htmlFor={`${u.id}-funcao`}>Função</label>
+                  <select id={`${u.id}-funcao`} value={u.funcao || ""} disabled={ocupado} onChange={(e) => atualizarUsuario(u, { funcao: e.target.value || null }, "funcao")}>
                     <option value="">— Não definida —</option>
                     {opcoesFuncao(funcoesCad || [], u.funcao).map((o) => <option key={o.nome} value={o.nome} disabled={o.desativada}>{o.rotulo}</option>)}
                   </select>
                   <MensagensCampo r={rLinha} campo="funcao" />
                 </div>
                 <div className="field">
-                  <label>Cargo e registro <span className="detalhe">(sai nas assinaturas do relatório)</span></label>
-                  <input key={u.registro_profissional || ""} defaultValue={u.registro_profissional || ""} maxLength={160}
+                  <label htmlFor={`${u.id}-registro`}>Cargo e registro <span className="detalhe">(sai nas assinaturas do relatório)</span></label>
+                  <input id={`${u.id}-registro`} key={u.registro_profissional || ""} defaultValue={u.registro_profissional || ""} maxLength={160}
                     placeholder="Ex.: Engenheiro responsável CREA 0000000000 / SP"
                     onBlur={(e) => {
                       const valor = e.target.value.trim();
@@ -846,18 +911,19 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
                 </div>
               )}
               {ocupado && <p className="detalhe" role="status" style={{ margin: "6px 0 0" }}>Salvando…</p>}
-              {estado?.ok && <p className="msg ok" style={{ margin: "6px 0 0" }}>{estado.ok}</p>}
+              {estado?.ok && <p className="msg ok" role="status" style={{ margin: "6px 0 0" }}>{estado.ok}</p>}
               {envio && (
                 <AvisoEnvio envio={envio} email={envio.email} reenviando={enviandoLink === `${u.id}:${envio.tipo}`}
                   onReenviar={() => enviarLink(u, envio.tipo)} />
               )}
+              </div>)}
             </div>
           );
         })}
 
         {usuariosFiltrados.length > qtdVisivel && (
           <div className="actions">
-            <button type="button" className="btn secondary" onClick={() => setQtdVisivel((v) => v + 5)}>
+            <button type="button" className="btn secondary" onClick={() => setQtdVisivel((v) => v + POR_PAGINA)}>
               Ver mais ({usuariosFiltrados.length - qtdVisivel} restante{usuariosFiltrados.length - qtdVisivel === 1 ? "" : "s"})
             </button>
           </div>

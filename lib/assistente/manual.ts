@@ -450,6 +450,7 @@ A tela Administração de usuários tem três abas: Usuários, Funções e Permi
 - **Criar**: informe e-mail, nome completo (nome e sobrenome), perfil e função. O sistema envia o convite **Criar minha senha** (vale 24 h).
 - Se o e-mail não puder ser enviado, use **Copiar link** e mande por outro meio, ou **Reenviar convite** depois.
 - **Enviar link de redefinição por e-mail**: para quem esqueceu a senha (vale 1 h).
+- **Lista de usuários**: em ordem de nome, 10 por vez (Ver mais). Cada linha mostra nome, e-mail e os selos de situação (Ativo, Convite pendente, Convite expirado, Nunca entrou ou Inativo), Área e Função; clique em Editar para abrir os campos e botões. Busque por nome ou e-mail (sem precisar de acento) e filtre por Situação, Função ou Área. O usuário recém-criado aparece no topo, já aberto.
 - **Desativar**: o sistema mostra os agendamentos futuros da pessoa e a retira dessas equipes. Se algum ficar sem equipe, Comercial e Gerência são avisados.
 - **Mudar a Área e excluir**: trocar a Área / Acesso de alguém abre uma confirmação (com aviso quando é para ou de Administrador). Excluir abre uma janela que lembra que a exclusão não tem volta e só vale para quem não tem histórico; ali mesmo há Desativar em vez disso, que bloqueia o acesso e mantém o histórico.
 
