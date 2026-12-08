@@ -159,3 +159,57 @@ test("PDF: gera o documento", async () => {
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   if (process.env.SAIDA) fs.writeFileSync(path.join(process.env.SAIDA, "exemplo.pdf"), pdf);
 });
+
+// ── Biblioteca de textos (tela da Gerência) ──────────────────────────────
+const { normalizarBloco, normalizarConfig, rotuloBloco } = require(path.join(RAIZ, "lib/propostas/envio/biblioteca.ts"));
+
+test("Biblioteca: os textos padrão passam pela validação sem mudar", () => {
+  const imagens = new Set(fs.readdirSync(path.join(RAIZ, "lib/propostas/modelo/imagens")));
+  const ids = new Set();
+  for (const b of BLOCOS_PADRAO) {
+    const r = normalizarBloco(b);
+    assert.ok(!("erro" in r), `${b.id}: ${r.erro}`);
+    assert.deepEqual(r.bloco.conteudo, b.conteudo, b.id);
+    assert.deepEqual(r.bloco.modulos, b.modulos, b.id);
+    assert.equal(r.bloco.id, b.id);
+    assert.ok(/^[A-Za-z0-9:-]{1,80}$/.test(b.id), `id fora do formato do banco: ${b.id}`);
+    assert.ok(!ids.has(b.id), `id repetido: ${b.id}`); ids.add(b.id);
+    assert.ok(rotuloBloco(b) && rotuloBloco(b) !== b.id, `sem nome na lista: ${b.id}`);
+    for (const e of b.conteudo) if (e.t === "imagens") for (const im of e.itens) assert.ok(imagens.has(im.src.replace("modelo:", "")), `foto ausente: ${im.src}`);
+  }
+});
+
+test("Biblioteca: recusa bloco inválido e limpa o que vem da tela", () => {
+  assert.match(normalizarBloco({ secao: "xyz", conteudo: [{ t: "p", texto: "a" }] }).erro, /seção/);
+  assert.match(normalizarBloco({ secao: "escopo", conteudo: [] }).erro, /vazio/);
+  assert.match(normalizarBloco({ secao: "escopo", conteudo: [{ t: "precos", itens: [] }] }).erro, /tipo inválido/);
+  assert.match(normalizarBloco({ secao: "escopo", conteudo: [{ t: "imagens", itens: [{ src: "../../etc/passwd" }] }] }).erro, /foto/);
+  assert.match(normalizarBloco({ secao: "escopo", conteudo: [{ t: "p", texto: "  " }] }).erro, /preencha/);
+  const r = normalizarBloco({
+    id: "b:1", secao: "premissas", modulos: ["vro", "inexistente", "vro"], titulo: "  ", ordem: "15", ativo: false,
+    conteudo: [
+      { t: "lista", itens: ["um", "", " dois "] },
+      { t: "ficha", titulo: "", linhas: [["Peso", "10 kg"], ["", ""]] },
+      { t: "tabela", cab: ["A", "B"], linhas: [["1"], ["", ""], ["x", "y", "z"]] },
+      { t: "check", grupos: [{ titulo: "Segurança", linhas: [{ texto: "EPI", asp: 1, cliente: 0 }, { texto: "" }] }, { titulo: "Vazio", linhas: [] }] },
+    ],
+  });
+  assert.ok(!("erro" in r), r.erro);
+  assert.deepEqual(r.bloco.modulos, ["vro"]);
+  assert.equal(r.bloco.titulo, null);
+  assert.equal(r.bloco.ordem, 15);
+  assert.equal(r.bloco.ativo, false);
+  assert.deepEqual(r.bloco.conteudo[0], { t: "lista", itens: ["um", "dois"] });
+  assert.deepEqual(r.bloco.conteudo[1], { t: "ficha", linhas: [["Peso", "10 kg"]] });
+  assert.deepEqual(r.bloco.conteudo[2], { t: "tabela", cab: ["A", "B"], linhas: [["1", ""], ["x", "y"]] });
+  assert.deepEqual(r.bloco.conteudo[3], { t: "check", grupos: [{ titulo: "Segurança", linhas: [{ texto: "EPI", asp: true, cliente: false }] }] });
+});
+
+test("Biblioteca: configuração (sigla, diretor, número inicial)", () => {
+  const ok = normalizarConfig({ sigla: " mg ", diretor: { nome: "Fulano", cargo: "Diretor" }, numeroInicial: { 2026: "85", 2027: "" } });
+  assert.deepEqual(ok.config, { sigla: "MG", diretor: { nome: "Fulano", cargo: "Diretor", telefone: "", celular: "" }, numeroInicial: { 2026: 85 } });
+  assert.match(normalizarConfig({ sigla: "M1", diretor: { nome: "x" } }).erro, /Sigla/);
+  assert.match(normalizarConfig({ sigla: "MG", diretor: {} }).erro, /diretor/);
+  assert.match(normalizarConfig({ sigla: "MG", diretor: { nome: "x" }, numeroInicial: { 2026: "0" } }).erro, /2026/);
+  assert.match(normalizarConfig({ sigla: "MG", diretor: { nome: "x" }, numeroInicial: { abc: 1 } }).erro, /Ano/);
+});
