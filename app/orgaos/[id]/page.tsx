@@ -361,7 +361,7 @@ export default function OrgaoDetalhePage() {
                 : "Não"}
             </p>
           ) : (
-            <div style={{ borderTop: "1px solid #d8dee3", marginTop: 12, paddingTop: 12 }}>
+            <div style={{ borderTop: "1px solid var(--borda)", marginTop: 12, paddingTop: 12 }}>
               <div className="grid">
                 <div className="field">
                   <label>Razão social / Nome *</label>
@@ -734,11 +734,11 @@ function ContatoRelacionamento({ orgaoId, contato, ultimaAtividade, aoMudar }: {
           <input type="number" min={1} max={365} step={1} inputMode="numeric" value={dias} placeholder="Ex.: 30"
             onChange={(e) => setDias(e.target.value)} style={{ width: 120 }} />
         </label>
-        <button type="button" className="btn secondary" disabled={ocupado || dias.trim() === atual}
+        <button type="button" className="btn-azul" disabled={ocupado || dias.trim() === atual}
           onClick={() => salvar({ contatoACadaDias: dias.trim() }, dias.trim() ? "Frequência salva." : "Frequência retirada.")}>
           Salvar frequência
         </button>
-        <button type="button" className="btn" disabled={ocupado} onClick={() => salvar({ registrar: true }, "Contato de hoje registrado.")}>
+        <button type="button" className="btn-doc" disabled={ocupado} onClick={() => salvar({ registrar: true }, "Contato de hoje registrado.")}>
           Registrar contato hoje
         </button>
       </div>

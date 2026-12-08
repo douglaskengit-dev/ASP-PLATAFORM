@@ -161,7 +161,7 @@ function Card({ p }: { p: CardProjeto }) {
       )}
       <span className={`${s.acao} ${p.parado ? s.acaoAtrasada : ""}`}
         title={`Nesta fase desde ${dataCurta(p.desde)}${p.responsavel ? ` · Responsável: ${p.responsavel}` : ""}`}>
-        {p.dias === 0 ? "entrou hoje" : `há ${p.dias} dia${p.dias > 1 ? "s" : ""} nesta fase`}{p.responsavel ? ` · ${p.responsavel}` : ""}
+        {p.parado ? "⚠ parado · " : ""}{p.dias === 0 ? "entrou hoje" : `há ${p.dias} dia${p.dias > 1 ? "s" : ""} nesta fase`}{p.responsavel ? ` · ${p.responsavel}` : ""}
       </span>
     </div>
   );

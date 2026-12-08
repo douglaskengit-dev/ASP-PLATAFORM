@@ -2,7 +2,7 @@
 
 /** ASP — Propostas do Comercial: lista e criação a partir de questionários
  * revisados (docs/ESPEC-CALCULO-PROPOSTA.md, seção 9). */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import TituloPagina from "@/app/components/TituloPagina";
@@ -18,6 +18,11 @@ interface Item {
 interface Orgao { id: string; razao_social: string; cidade?: string; uf?: string }
 interface Q { id: string; titulo: string; situacao: string; revisado_em: string | null }
 
+const CHIP_SITUACAO: Partial<Record<SituacaoProposta, string>> = {
+  em_aprovacao: "chip-aviso", aprovada: "chip-info", enviada: "chip-info",
+  aceita: "chip-sucesso", aceita_parcial: "chip-sucesso", recusada: "chip-perigo",
+};
+
 export default function PropostasPage() {
   const router = useRouter();
   const [itens, setItens] = useState<Item[]>([]);
@@ -29,6 +34,8 @@ export default function PropostasPage() {
   const [qs, setQs] = useState<Q[] | null>(null);
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [criando, setCriando] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [fSituacao, setFSituacao] = useState("");
 
   const carregar = useCallback(async () => {
     const r = await fetch("/api/propostas", { cache: "no-store" });
@@ -39,6 +46,9 @@ export default function PropostasPage() {
   }, []);
   useEffect(() => {
     carregar();
+    // Atalho do questionário revisado: /propostas?cliente=<id> já escolhe o cliente.
+    const cliente = new URLSearchParams(window.location.search).get("cliente");
+    if (cliente) setOrgaoId(cliente);
     fetch("/api/orgaos").then((r) => r.json()).then((d) => setOrgaos((d.orgaos || []).sort((a: Orgao, b: Orgao) => a.razao_social.localeCompare(b.razao_social, "pt-BR")))).catch(() => {});
   }, [carregar]);
 
@@ -65,6 +75,13 @@ export default function PropostasPage() {
       router.push(`/propostas/${d.id}`);
     } finally { setCriando(false); }
   }
+
+  const filtrados = useMemo(() => {
+    const b = busca.trim().toLowerCase();
+    return itens.filter((p) => (!fSituacao || p.situacao === fSituacao)
+      && (!b || `${p.titulo} ${p.cliente || ""} ${p.local || ""}`.toLowerCase().includes(b)));
+  }, [itens, busca, fSituacao]);
+  const situacoes = Array.from(new Set(itens.map((p) => p.situacao)));
 
   const revisados = (qs || []).filter((q) => q.situacao === "revisado");
   const pendentes = (qs || []).filter((q) => q.situacao !== "revisado");
@@ -116,13 +133,29 @@ export default function PropostasPage() {
       <ExportarCalculo />
 
       <div className="card">
-        {carregando ? <p className="vazio">Carregando…</p> : itens.length === 0 ? <p className="vazio">Nenhuma proposta ainda. Escolha um cliente acima e marque os questionários revisados para calcular a primeira.</p> : (
+        {itens.length > 0 && (
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 8 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, flex: "2 1 220px" }}>
+              <span className="detalhe">Buscar</span>
+              <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Título, cliente ou local" />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, flex: "1 1 160px" }}>
+              <span className="detalhe">Situação</span>
+              <select value={fSituacao} onChange={(e) => setFSituacao(e.target.value)}>
+                <option value="">Todas</option>
+                {situacoes.map((x) => <option key={x} value={x}>{ROTULO_SITUACAO_PROPOSTA[x] || x}</option>)}
+              </select>
+            </label>
+            {(busca || fSituacao) && <button type="button" className="btn-sec" onClick={() => { setBusca(""); setFSituacao(""); }}>Limpar</button>}
+          </div>
+        )}
+        {carregando ? <p className="vazio">Carregando…</p> : itens.length === 0 ? <p className="vazio">Nenhuma proposta ainda. Escolha um cliente acima e marque os questionários revisados para calcular a primeira.</p> : filtrados.length === 0 ? <p className="vazio">Nenhuma proposta com esses filtros.</p> : (
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {itens.map((p) => (
+            {filtrados.map((p) => (
               <li key={p.id} style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderTop: "1px solid var(--borda)", flexWrap: "wrap" }}>
                 <span style={{ minWidth: 0 }}>
                   <Link href={`/propostas/${p.id}`} style={{ fontWeight: 700 }}>{p.titulo}</Link>
-                  {p.numero_revisao > 1 && <span className="detalhe" style={{ fontWeight: 700 }}> · Rev. {p.numero_revisao}</span>}
+                  {p.numero_revisao > 1 && <span className="detalhe" style={{ fontWeight: 700, display: "inline" }}> · Rev. {p.numero_revisao}</span>}
                   <span className="detalhe" style={{ display: "block" }}>
                     {p.cliente || "Cliente"}{p.local ? ` · ${p.local}` : ""} · atualizada em {new Date(p.atualizado_em).toLocaleDateString("pt-BR")}{p.criado_por ? ` · ${p.criado_por}` : ""}
                   </span>
@@ -131,8 +164,8 @@ export default function PropostasPage() {
                   {p.preco_total != null && <strong>R$ {formatarMoeda(p.preco_total)}</strong>}
                   {p.prazo_dias != null && <span className="detalhe">{p.prazo_dias} dias</span>}
                   {p.margem_total_pct != null && <span className="detalhe">margem {p.margem_total_pct.toLocaleString("pt-BR")}%</span>}
-                  {p.estimada && <span style={{ fontSize: 12, fontWeight: 700, color: "var(--pendente)" }}>Estimada</span>}
-                  <span style={{ fontSize: 12, fontWeight: 700 }}>{ROTULO_SITUACAO_PROPOSTA[p.situacao] || p.situacao}</span>
+                  {p.estimada && <span className="chip chip-pendente">Estimada</span>}
+                  <span className={`chip ${CHIP_SITUACAO[p.situacao] || "chip-neutro"}`}>{ROTULO_SITUACAO_PROPOSTA[p.situacao] || p.situacao}</span>
                 </span>
               </li>
             ))}

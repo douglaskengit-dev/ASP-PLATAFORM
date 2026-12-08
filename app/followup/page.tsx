@@ -123,6 +123,7 @@ function FollowupConteudo() {
       return true;
     });
   }, [ops, busca, fCliente, fProc, fResp, fAcao, eu, hoje, corteFechadas]);
+  const [verFiltros, setVerFiltros] = useState(false);
   const temFiltro = !!(busca || fCliente || fProc || fResp || fAcao || fFechadas !== "90");
   // Procedimentos ativos e os desativados que ainda têm oportunidade.
   const procsFiltro = useMemo(() => {
@@ -166,14 +167,14 @@ function FollowupConteudo() {
           <p className="detalhe" style={{ margin: 0 }}>
             {aba === "projetos"
               ? "Projetos ganhos, da abertura até antes da execução. O card fica na fase da OS mais atrasada; as fases mudam na própria OS."
-              : "Oportunidades de venda, da prospecção ao ganho. Arraste o card para mudar a etapa; toque nele para ver a ficha."}
+              : "Oportunidades de venda, da prospecção ao ganho. Para mudar a etapa, arraste o card ou use “Mover para…” no pé dele; toque no card para ver a ficha."}
           </p>
         </div>
         {aba === "propostas" && <button type="button" className="btn-azul" onClick={() => setNova(true)}>＋ Nova oportunidade</button>}
       </div>
 
       <div className="abas-tela" role="tablist" aria-label="Follow-up" style={{ marginBottom: 12 }}>
-        <button type="button" role="tab" className="aba-tela" aria-selected={aba === "propostas"} onClick={() => trocarAba("propostas")}>Propostas</button>
+        <button type="button" role="tab" className="aba-tela" aria-selected={aba === "propostas"} onClick={() => trocarAba("propostas")}>Oportunidades</button>
         <button type="button" role="tab" className="aba-tela" aria-selected={aba === "projetos"} onClick={() => trocarAba("projetos")}>Projetos (até a execução)</button>
       </div>
 
@@ -204,7 +205,11 @@ function FollowupConteudo() {
         </div>
       </div>
 
-      <div className={s.filtros}>
+      <button type="button" className={`btn-sec ${s.botaoFiltros}`} aria-expanded={verFiltros} aria-controls="filtros-followup"
+        onClick={() => setVerFiltros((v) => !v)}>
+        {verFiltros ? "Esconder filtros" : `Filtros${temFiltro ? " (ativos)" : ""}`}
+      </button>
+      <div id="filtros-followup" className={`${s.filtros} ${verFiltros ? s.filtrosAbertos : ""}`}>
         <label className={s.campo} style={{ flex: 2 }}>
           <span>Buscar</span>
           <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Título ou cliente" />
@@ -287,12 +292,13 @@ function FollowupConteudo() {
                     const sit = situacaoProximaAcao(o, hoje);
                     const resp = nomeDe(o.responsavel_id);
                     const temp = o.resultado === "aberta" ? tempDe(o) : null;
+                    const atual = o.resultado === "aberta" ? `e${o.etapa}` : o.resultado;
                     return (
-                      <button type="button" key={o.id} className={`${s.card} ${arrastando === o.id ? s.cardArrastando : ""} ${temp?.temperatura ? s.cardTemp : ""}`}
+                      <div key={o.id} className={`${s.card} ${arrastando === o.id ? s.cardArrastando : ""} ${temp?.temperatura ? s.cardTemp : ""}`}
                         style={temp?.temperatura ? ({ "--cor-temp": corPorPct(temp.pct) } as React.CSSProperties) : undefined}
                         draggable onDragStart={(e) => { e.dataTransfer.setData("text/plain", o.id); e.dataTransfer.effectAllowed = "move"; setArrastando(o.id); }}
-                        onDragEnd={() => { setArrastando(null); setSobre(null); }}
-                        onClick={() => setAberta(o.id)} aria-label={`Abrir ${o.titulo}`}>
+                        onDragEnd={() => { setArrastando(null); setSobre(null); }}>
+                      <button type="button" className={s.cardAbrir} onClick={() => setAberta(o.id)}>
                         <span className={s.cardTitulo}>{o.titulo}</span>
                         <span className={s.cardCliente}>{o.orgao?.razao_social || "Sem cliente"}</span>
                         <span className={s.cardRodape}>
@@ -308,7 +314,7 @@ function FollowupConteudo() {
                         {o.resultado === "aberta" ? (
                           sit === "sem_acao" ? <span className={`${s.acao} ${s.acaoSem}`}>sem próxima ação</span> : (
                             <span className={`${s.acao} ${sit === "atrasada" ? s.acaoAtrasada : sit === "hoje" ? s.acaoHoje : ""}`} title={o.proxima_acao || ""}>
-                              {dataCurta(o.proxima_acao_em)} · {o.proxima_acao}
+                              {sit === "atrasada" ? "⚠ atrasada · " : sit === "hoje" ? "hoje · " : ""}{dataCurta(o.proxima_acao_em)} · {o.proxima_acao}
                             </span>
                           )
                         ) : (
@@ -317,6 +323,14 @@ function FollowupConteudo() {
                           </span>
                         )}
                       </button>
+                      <select className={s.cardMover} value="" aria-label={`Mover “${o.titulo}” para outra etapa`}
+                        onChange={(e) => { const c = colunas.find((x) => x.chave === e.target.value); if (c) soltar(o, c); }}>
+                        <option value="">Mover para…</option>
+                        {colunas.filter((c) => c.chave !== atual).map((c) => (
+                          <option key={c.chave} value={c.chave}>{c.etapa != null ? `${c.etapa + 1}. ` : ""}{c.titulo}</option>
+                        ))}
+                      </select>
+                      </div>
                     );
                   })}
                 </div>
@@ -402,7 +416,7 @@ function ConfirmarMovimento({ m, etapas, hoje, perfil, onFechar, onFeito }: { m:
         {d.resultado === "ganha" && <p className="detalhe" style={{ margin: 0 }}>Depois do ganho, abra o projeto em Projetos para seguir com as OSs.</p>}
         {erro && <p className={s.erro} role="alert">{erro}</p>}
         <div className={s.linhaForm}>
-          <button type="button" className="btn-azul" disabled={salvando || !data || !podeSeguir(regras, perfil, justificativa)} onClick={confirmar}>{salvando ? "Salvando..." : "Confirmar"}</button>
+          <button type="button" className="btn-azul" disabled={salvando || !data || !podeSeguir(regras, perfil, justificativa) || (d.resultado === "perdida" && (!motivo || (motivo === "outro" && !detalhe.trim())))} onClick={confirmar}>{salvando ? "Salvando..." : "Confirmar"}</button>
           <button type="button" className="btn-doc" onClick={onFechar}>Cancelar</button>
         </div>
       </div>

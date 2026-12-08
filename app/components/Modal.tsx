@@ -16,6 +16,8 @@ let modaisAbertos = 0;
 // que estava sendo digitado).
 const pilha: symbol[] = [];
 
+const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export default function Modal({
   titulo,
   onFechar,
@@ -44,14 +46,33 @@ export default function Modal({
   const id = useRef<symbol>(Symbol("modal"));
   const fechar = useRef(onFechar);
   const travado = useRef(bloqueado);
+  const caixa = useRef<HTMLDivElement>(null);
   fechar.current = onFechar;
   travado.current = bloqueado;
 
   useEffect(() => {
     const meu = id.current;
     pilha.push(meu);
+    // Foco: entra no diálogo, fica preso nele (Tab) e volta para quem o abriu.
+    const antes = document.activeElement as HTMLElement | null;
+    const el = caixa.current;
+    if (el && !el.contains(document.activeElement)) {
+      const corpo = el.querySelector<HTMLElement>(".modal-corpo");
+      const primeiro = corpo?.querySelector<HTMLElement>(FOCAVEIS);
+      const toque = window.matchMedia?.("(pointer: coarse)").matches;
+      (primeiro && !toque && !primeiro.matches("a[href]") ? primeiro : el).focus({ preventScroll: true });
+    }
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "Escape" || pilha[pilha.length - 1] !== meu) return;
+      if (pilha[pilha.length - 1] !== meu) return;
+      if (e.key === "Tab" && caixa.current) {
+        const lista = Array.from(caixa.current.querySelectorAll<HTMLElement>(FOCAVEIS)).filter((x) => x.offsetParent !== null);
+        if (!lista.length) { e.preventDefault(); return; }
+        const ini = lista[0], fim = lista[lista.length - 1], ativo = document.activeElement;
+        if (e.shiftKey && (ativo === ini || !caixa.current.contains(ativo))) { e.preventDefault(); fim.focus(); }
+        else if (!e.shiftKey && (ativo === fim || !caixa.current.contains(ativo))) { e.preventDefault(); ini.focus(); }
+        return;
+      }
+      if (e.key !== "Escape") return;
       e.stopPropagation();
       if (!travado.current) fechar.current();
     }
@@ -64,12 +85,15 @@ export default function Modal({
       if (i >= 0) pilha.splice(i, 1);
       modaisAbertos = Math.max(0, modaisAbertos - 1);
       if (modaisAbertos === 0) document.body.style.overflow = "";
+      if (antes && antes.isConnected && typeof antes.focus === "function") antes.focus({ preventScroll: true });
     };
   }, []);
 
   return (
     <div onClick={() => { if (!bloqueado) onFechar(); }} style={{ zIndex }} className="modal-overlay">
       <div
+        ref={caixa}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         className={`modal-caixa${largo ? " largo" : ""}`}
         role="dialog"

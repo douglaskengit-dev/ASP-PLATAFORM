@@ -100,7 +100,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
         )}
 
         <div className={s.rodapeFicha}>
-          <button type="button" className="btn-doc" disabled={ocupado} style={{ color: "var(--cor-erro, #b91c1c)" }}
+          <button type="button" className="btn-sec btn-perigo" disabled={ocupado}
             onClick={async () => {
               if (!confirm(`Excluir a oportunidade "${op.titulo}"?\n\nOs arquivos dela também serão removidos. Não dá para desfazer.`)) return;
               if (await acao(() => enviar(`/api/processos/${op.id}`, "DELETE"))) onFechar();
@@ -291,7 +291,7 @@ function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
                     </button>
                   </>
                 ) : (
-                  <button type="button" className="btn-azul" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa)}
+                  <button type="button" className="btn-azul" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa) || (modo === "perdida" && (!motivo || (motivo === "outro" && !detalhe.trim())))}
                     onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, motivo, detalhe, justificativa }), "Resultado registrado.")}>
                     Confirmar {modo === "ganha" ? "ganho" : "perda"}
                   </button>
@@ -451,12 +451,12 @@ function Atividades({ op, hoje }: { op: Oportunidade; hoje: string }) {
                     <strong>{t?.rotulo || a.tipo}</strong>
                     <span className="detalhe">{dataBr(a.data)}{a.autor ? ` · ${a.autor}` : ""}</span>
                     {a.minha && (
-                      <button type="button" className={s.botaoTexto} aria-label="Apagar esta atividade"
+                      <button type="button" className="btn-sec btn-perigo btn-sm" style={{ marginLeft: "auto" }} aria-label="Apagar esta atividade"
                         onClick={async () => {
                           if (!confirm("Apagar esta atividade?")) return;
                           const err = await enviar(`/api/processos/${op.id}/atividades?atividade=${a.id}`, "DELETE");
                           if (err) setErro(err); else carregar();
-                        }}>apagar</button>
+                        }}>Apagar</button>
                     )}
                   </div>
                   <p className={s.timelineTexto}>{a.descricao}</p>

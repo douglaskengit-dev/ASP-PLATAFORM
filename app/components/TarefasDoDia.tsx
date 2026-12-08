@@ -28,6 +28,13 @@ export default function TarefasDoDia() {
   const [erro, setErro] = useState("");
   const [pessoa, setPessoa] = useState("");
   const [carregando, setCarregando] = useState(false);
+  /** Confirmação do último "Registrar contato" (a tarefa some da lista). */
+  const [feito, setFeito] = useState("");
+  useEffect(() => {
+    if (!feito) return;
+    const x = window.setTimeout(() => setFeito(""), 5000);
+    return () => window.clearTimeout(x);
+  }, [feito]);
 
   useEffect(() => { if (window.location.hash === "#tarefas") pedidoDoAviso = true; }, []);
 
@@ -79,6 +86,7 @@ export default function TarefasDoDia() {
         </div>
       </div>
       {erro && <p role="alert" style={{ color: "var(--perigo)", margin: "8px 0 0" }}>{erro}</p>}
+      {feito && <p role="status" className="chip chip-sucesso" style={{ margin: "8px 0 0" }}>✓ {feito}</p>}
       {rel && rel.total === 0 && <p className="detalhe" style={{ margin: "8px 0 0" }}>Nada pendente hoje. 🎉</p>}
       {rel && rel.secoes.filter((sec) => sec.tarefas.length > 0).map((sec) => (
         <details key={sec.id} open style={{ marginTop: 10 }}>
@@ -87,7 +95,7 @@ export default function TarefasDoDia() {
             {sec.tarefas.some((t) => t.prioridade === "atrasada") && <span className="chip chip-perigo" style={{ marginLeft: 6 }}>com atraso</span>}
           </summary>
           <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-            {sec.tarefas.map((t) => <ItemTarefa key={t.chave} t={t} todas={rel.todas} hoje={rel.hoje} aoConcluir={() => carregar(pessoa)} />)}
+            {sec.tarefas.map((t) => <ItemTarefa key={t.chave} t={t} todas={rel.todas} hoje={rel.hoje} aoConcluir={() => { setFeito(`Contato registrado: ${t.titulo}.`); carregar(pessoa); }} />)}
           </ul>
         </details>
       ))}

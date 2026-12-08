@@ -222,7 +222,7 @@ function Galeria({ fotos, ed, enviar, enviando, apagar }: { fotos: FotoTela[]; e
             <img src={urlFoto(f.src)} alt={f.nome} loading="lazy" style={{ width: "100%", aspectRatio: "3 / 2", objectFit: "cover", borderRadius: 4, background: "var(--bg-hover)" }} />
             <figcaption className="detalhe" style={{ fontSize: 12, display: "flex", gap: 4, alignItems: "center" }}>
               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nome}</span>
-              {ed && f.enviada && <button type="button" className="btn-sec" title="Apagar foto" onClick={() => apagar(f.src)}>✕</button>}
+              {ed && f.enviada && <button type="button" className="btn-sec btn-sm" title="Apagar foto" onClick={() => apagar(f.src)}>✕</button>}
             </figcaption>
           </figure>
         ))}
@@ -352,9 +352,9 @@ function Editor({ b, set, ed, ocupado, salvar, fechar, apagar }: {
         <div key={i} style={{ border: "1px solid var(--borda)", borderRadius: 6, padding: 8 }}>
           <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
             <span className="detalhe" style={{ flex: 1 }}>{i + 1}. {ROTULO_ELEMENTO[e.t as TipoElemento] || e.t}</span>
-            <button type="button" className="btn-sec" title="Subir" onClick={() => mover(i, -1)} disabled={i === 0}>↑</button>
-            <button type="button" className="btn-sec" title="Descer" onClick={() => mover(i, 1)} disabled={i === b.conteudo.length - 1}>↓</button>
-            <button type="button" className="btn-sec" title="Remover" onClick={() => mudar({ conteudo: b.conteudo.filter((_, j) => j !== i) })}>✕</button>
+            <button type="button" className="btn-sec btn-sm" title="Subir" onClick={() => mover(i, -1)} disabled={i === 0}>↑</button>
+            <button type="button" className="btn-sec btn-sm" title="Descer" onClick={() => mover(i, 1)} disabled={i === b.conteudo.length - 1}>↓</button>
+            <button type="button" className="btn-sec btn-sm" title="Remover" onClick={() => mudar({ conteudo: b.conteudo.filter((_, j) => j !== i) })}>✕</button>
           </div>
           <EditorElemento e={e} set={(x) => mudarEl(i, x)} />
         </div>
@@ -389,7 +389,7 @@ function Linhas({ linhas, colunas, set, rotulos }: { linhas: string[][]; colunas
           {Array.from({ length: colunas }, (_, c) => (
             <input key={c} value={l[c] || ""} maxLength={600} onChange={(e) => set(linhas.map((x, j) => (j === i ? Array.from({ length: colunas }, (_, k) => (k === c ? e.target.value : x[k] || "")) : x)))} />
           ))}
-          <button type="button" className="btn-sec" title="Remover linha" onClick={() => set(linhas.filter((_, j) => j !== i))}>✕</button>
+          <button type="button" className="btn-sec btn-sm" title="Remover linha" onClick={() => set(linhas.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
       <button type="button" className="btn-sec" style={{ alignSelf: "flex-start" }} onClick={() => set([...linhas, Array(colunas).fill("")])}>+ Linha</button>
@@ -427,8 +427,8 @@ function EditorElemento({ e, set }: { e: Elemento; set: (e: Elemento) => void })
           <span className="detalhe">Cabeçalho</span>
           <div style={{ display: "flex", gap: 4 }}>
             {e.cab.map((c, i) => <input key={i} value={c} maxLength={120} style={{ flex: 1, minWidth: 0 }} onChange={(x) => set({ ...e, cab: e.cab.map((y, j) => (j === i ? x.target.value : y)) })} />)}
-            <button type="button" className="btn-sec" title="Mais uma coluna" disabled={e.cab.length >= 8} onClick={() => set({ ...e, cab: [...e.cab, ""], linhas: e.linhas.map((l) => [...l, ""]) })}>+</button>
-            <button type="button" className="btn-sec" title="Tirar a última coluna" disabled={e.cab.length <= 1} onClick={() => set({ ...e, cab: e.cab.slice(0, -1), linhas: e.linhas.map((l) => l.slice(0, e.cab.length - 1)) })}>−</button>
+            <button type="button" className="btn-sec btn-sm" title="Mais uma coluna" disabled={e.cab.length >= 8} onClick={() => set({ ...e, cab: [...e.cab, ""], linhas: e.linhas.map((l) => [...l, ""]) })}>+</button>
+            <button type="button" className="btn-sec btn-sm" title="Tirar a última coluna" disabled={e.cab.length <= 1} onClick={() => set({ ...e, cab: e.cab.slice(0, -1), linhas: e.linhas.map((l) => l.slice(0, e.cab.length - 1)) })}>−</button>
           </div>
           <Linhas linhas={e.linhas} colunas={e.cab.length} set={(l) => set({ ...e, linhas: l })} />
         </div>
@@ -500,7 +500,7 @@ function EditorElemento({ e, set }: { e: Elemento; set: (e: Elemento) => void })
                       <input key={`t${li}`} value={l.texto} maxLength={400} onChange={(x) => setL({ ...l, texto: x.target.value })} />,
                       <input key={`a${li}`} type="checkbox" checked={l.asp} onChange={(x) => setL({ ...l, asp: x.target.checked })} />,
                       <input key={`c${li}`} type="checkbox" checked={l.cliente} onChange={(x) => setL({ ...l, cliente: x.target.checked })} />,
-                      <button key={`r${li}`} type="button" className="btn-sec" title="Remover" onClick={() => setG({ ...g, linhas: g.linhas.filter((_, j) => j !== li) })}>✕</button>,
+                      <button key={`r${li}`} type="button" className="btn-sec btn-sm" title="Remover" onClick={() => setG({ ...g, linhas: g.linhas.filter((_, j) => j !== li) })}>✕</button>,
                     ];
                   })}
                 </div>

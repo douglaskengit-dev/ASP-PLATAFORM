@@ -82,14 +82,17 @@ export default function Propostas({ processoId, hoje, aberta, onValorMudou }: {
 
   async function apagar(v: Versao) {
     if (!confirm(`Apagar a versão ${v.versao} da proposta${v.arquivo_nome ? " e o arquivo dela" : ""}? Não dá para desfazer.`)) return;
-    setErro("");
-    const r = await fetch(`/api/processos/${processoId}/propostas?proposta=${v.id}`, { method: "DELETE" });
-    if (!r.ok) { setErro((await r.json().catch(() => ({}))).erro || "Falha ao apagar."); return; }
-    await carregar();
-    await onValorMudou();
+    setErro(""); setMudando(v.id);
+    try {
+      const r = await fetch(`/api/processos/${processoId}/propostas?proposta=${v.id}`, { method: "DELETE" });
+      if (!r.ok) { setErro((await r.json().catch(() => ({}))).erro || "Falha ao apagar."); return; }
+      await carregar();
+      await onValorMudou();
+    } finally { setMudando(null); }
   }
 
   async function mudarSituacao(v: Versao, situacao: SituacaoProposta) {
+    if (situacao === "recusada" && !confirm(`Marcar a versão ${v.versao} como recusada pelo cliente?`)) return;
     setErro(""); setMudando(v.id);
     try {
       const r = await fetch(`/api/processos/${processoId}/propostas`, {
@@ -107,7 +110,7 @@ export default function Propostas({ processoId, hoje, aberta, onValorMudou }: {
   return (
     <section className={s.bloco}>
       <h3>
-        Propostas {lista && lista.length > 0 && <span className={s.selo}>{lista.length}</span>}
+        Versões da proposta {lista && lista.length > 0 && <span className={s.selo}>{lista.length}</span>}
         {!abrir && !aviso && (
           <button type="button" className="btn-doc" style={{ marginLeft: "auto" }} onClick={() => setAbrir(true)}>＋ Nova versão</button>
         )}
@@ -178,7 +181,7 @@ export default function Propostas({ processoId, hoje, aberta, onValorMudou }: {
                   {comSituacao && <span className={`${s.selo} ${SELO[vista] || ""}`}>{ROTULO[vista]}</span>}
                   <span className="detalhe">{dataBr(v.data)}{v.autor ? ` · ${v.autor}` : ""}</span>
                   {v.valor != null && <strong className={s.cardValor}>{moeda(v.valor, true)}</strong>}
-                  {v.minha && <button type="button" className={s.botaoTexto} aria-label={`Apagar a versão ${v.versao}`} onClick={() => apagar(v)}>apagar</button>}
+                  {v.minha && <button type="button" className="btn-sec btn-perigo btn-sm" style={{ marginLeft: "auto" }} disabled={ocupada} aria-label={`Apagar a versão ${v.versao}`} onClick={() => apagar(v)}>{ocupada ? "Apagando…" : "Apagar"}</button>}
                 </div>
                 {comSituacao && (
                   <div className={s.timelineTopo} style={{ marginTop: 2 }}>
@@ -186,11 +189,11 @@ export default function Propostas({ processoId, hoje, aberta, onValorMudou }: {
                     {v.situacao !== "enviada" && v.situacao_em && <span className="detalhe">{ROTULO[v.situacao]} em {dataBr(v.situacao_em)}</span>}
                     {v.situacao === "enviada" ? (
                       <>
-                        <button type="button" className={s.botaoTexto} disabled={ocupada} onClick={() => mudarSituacao(v, "aceita")}>marcar aceita</button>
-                        <button type="button" className={s.botaoTexto} disabled={ocupada} onClick={() => mudarSituacao(v, "recusada")}>marcar recusada</button>
+                        <button type="button" className="btn-doc btn-sm" disabled={ocupada} onClick={() => mudarSituacao(v, "aceita")}>✓ Aceita</button>
+                        <button type="button" className="btn-sec btn-sm" disabled={ocupada} onClick={() => mudarSituacao(v, "recusada")}>✕ Recusada</button>
                       </>
                     ) : (
-                      <button type="button" className={s.botaoTexto} disabled={ocupada} onClick={() => mudarSituacao(v, "enviada")}>desfazer</button>
+                      <button type="button" className="btn-sec btn-sm" disabled={ocupada} onClick={() => mudarSituacao(v, "enviada")}>Desfazer</button>
                     )}
                   </div>
                 )}
