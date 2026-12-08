@@ -42,10 +42,12 @@ export async function updateSession(request: NextRequest) {
   // Mesma regra de getProfileAtual: sem perfil (ainda não criado) ou com
   // ativo=false, trata como não autenticado para este app.
   let ativo = false;
+  let perfilUsuario: string | null = null;
   if (user) {
-    const { data: perfil } = await supabase.from("gp_profiles").select("ativo").eq("id", user.id).single();
+    const { data: perfil } = await supabase.from("gp_profiles").select("ativo, perfil").eq("id", user.id).single();
     ativo = !!perfil?.ativo;
+    perfilUsuario = perfil?.perfil ?? null;
   }
 
-  return { supabaseResponse, user, autenticado: !!user && ativo, contaInativa: !!user && !ativo };
+  return { supabaseResponse, user, autenticado: !!user && ativo, contaInativa: !!user && !ativo, perfil: perfilUsuario };
 }
