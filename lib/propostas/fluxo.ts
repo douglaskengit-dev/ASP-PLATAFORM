@@ -103,10 +103,12 @@ export function somarDias(data: string, dias: number): string {
 }
 
 /** Item como entra na resposta do cliente (do resultado do cálculo). */
-export interface ItemResposta { id: string; tipo: "mobilizacao" | "integracao" | "servico"; preco: number; opcional: boolean; removido: boolean }
+export interface ItemResposta { id: string; tipo: "mobilizacao" | "integracao" | "servico"; preco: number; opcional: boolean; removido: boolean; fase?: 1 | 2 }
 
 /** Resposta do cliente (seção 9.7): ele aceita serviço por serviço.
  *  · Com ao menos um serviço aceito, mobilização e integração entram sempre.
+ *    Com uma mobilização por fase, a de cada fase entra só se algum serviço
+ *    da fase for aceito.
  *  · Todos os serviços principais aceitos → "aceita" (opcionais à parte);
  *    parte deles → "aceita_parcial"; nenhum → "recusada".
  *  · O valor aceito é a soma dos preços dos itens, sem recalcular (para
@@ -118,7 +120,8 @@ export function resultadoDaResposta(itens: ItemResposta[], aceitosIds: string[])
   const marcados = new Set(aceitosIds);
   const aceitosServ = servicos.filter((i) => marcados.has(i.id));
   if (!aceitosServ.length) return { situacao: "recusada", aceitos: [], valor: 0 };
-  const fixos = vis.filter((i) => i.tipo !== "servico");
+  const fasesAceitas = new Set(aceitosServ.map((i) => i.fase));
+  const fixos = vis.filter((i) => i.tipo !== "servico" && (i.fase == null || fasesAceitas.has(i.fase)));
   const aceitos = [...fixos, ...aceitosServ];
   const principais = servicos.filter((i) => !i.opcional);
   const todos = principais.every((i) => marcados.has(i.id));

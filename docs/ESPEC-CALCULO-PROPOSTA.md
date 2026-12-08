@@ -17,7 +17,7 @@ documento ficam para a especificação do módulo.
 | Margem de segurança nos dias | **15%** para todos os serviços (planilhas usavam 30% no costado, 15% na torre e 100% no tanque SCI). |
 | Robô | **Diária de uso de R$ 1.890/dia**, como os outros equipamentos. Não entra mais o investimento inteiro num orçamento (a planilha de costado lançava R$ 170.100). |
 | Negociação | **2%** do preço. |
-| Vários serviços | Uma proposta reúne vários **itens** (serviço × equipamento) de **um local**. Mobilização (com a integração de segurança dentro) entra **uma vez só**, como item próprio. Detalhes na seção 9. |
+| Vários serviços | Uma proposta reúne vários **itens** (serviço × equipamento) de **um local**. Mobilização (com a integração de segurança dentro) entra **uma vez só**, como item próprio; torre e tanque de água com inspeção e limpeza podem ter **uma mobilização por fase**. Detalhes na seção 9. |
 | Valores padrão | **Todos editáveis.** Nenhum número desta especificação fica fixo no código: percentuais, diárias, produtividades, vazão, horas/dia, dias de montagem, sobretaxas e dias de inspeção são parâmetros que a Gerência altera na tabela de preços (seção 5). |
 
 ## 2. Fórmula do preço
@@ -41,7 +41,7 @@ Igual às planilhas: cada item de custo entra nas fases em que é usado.
 
 | Fase | Dias |
 |---|---|
-| Mobilização / desmobilização | parâmetro por faixa de distância da base (Itu/SP); viagem aérea acima de uma distância limite. **Uma vez por proposta** |
+| Mobilização / desmobilização | parâmetro por faixa de distância da base (Itu/SP); viagem aérea acima de uma distância limite. **Uma vez por proposta** (ou uma por fase, ver 9) |
 | Integração | resposta 1 do bloco de Segurança ("Duração: __ dias"); 0 se não houver integração. **Uma vez por proposta** |
 | Serviço (uma ou mais fases) | regra do serviço (seção 4) |
 
@@ -301,7 +301,7 @@ onde a especificação deixava em aberto, todas ajustáveis:
 | Horas por dia | O horário do cliente quando for **menor** que o padrão (6 h); horário maior não aumenta o rendimento da bomba. |
 | Itens por questionário | Água: inspeção (visual / batimetria / costado), limpeza e UT de fundo em itens separados. Produto: visual + UT juntos, limpeza de costado. Torre: fase 1 e fase 2 (a fase 2 entra **opcional**, "valor revisado após a batimetria"). Dutos: um item por trecho. Pig: limpeza, dummy e inspeção VDT. |
 | Veículos | 1 veículo a cada 4 pessoas. |
-| Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Como a coluna MOB./DESMOB. da planilha 55MG26: diárias de viagem; aérea: passagens (frete aéreo informado pelo Comercial; em branco, estimativa por pessoa), translado ida e volta (2 trechos) e veículo no destino; rodoviária: veículo + combustível de viagem; nos dias de viagem, hotel, comunicação e refeições. Fretes informados pelo Comercial em cada proposta (R$ total, ida e volta; obrigatórios para aprovar e enviar, 0 se não houver): frete de caminhão, caminhão munck, empilhadeira e frete aéreo. Nº de mobilizações (padrão 1): a 1ª cobra tudo; cada uma a mais cobra de novo só a equipe (diárias de viagem, transporte da equipe e frete aéreo, hotel, comunicação e refeições); integração, caminhão, munck e empilhadeira uma vez. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
+| Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Como a coluna MOB./DESMOB. da planilha 55MG26: diárias de viagem; aérea: passagens (frete aéreo informado pelo Comercial; em branco, estimativa por pessoa), translado ida e volta (2 trechos) e veículo no destino; rodoviária: veículo + combustível de viagem; nos dias de viagem, hotel, comunicação e refeições. Fretes informados pelo Comercial em cada proposta (R$ total, ida e volta; obrigatórios para aprovar e enviar, 0 se não houver): frete de caminhão, caminhão munck, empilhadeira e frete aéreo. Uma mobilização por fase (opção do Comercial em torre e tanque de água com Fase 1 = inspeção/visual/batimetria e Fase 2 = limpeza): dois itens, "Fase 1" (com a integração) e "Fase 2", cada um com a equipe, os fretes, os dias de viagem, a margem e os custos extras da fase; Fase 2 toda opcional deixa a mobilização dela opcional, e na resposta do cliente ela entra só se algum serviço da Fase 2 for aceito. O antigo "nº de mobilizações" maior que 1 vira uma por fase. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
 | Integração | O maior número de dias entre os questionários; "sim" sem duração = 1 dia, estimado. |
 | Custos por obra | Rádios e relatório no primeiro item obrigatório; banheiro químico, bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. |
 | Ajustes | Dias, equipe, margem do item e custos extras exigem justificativa. Opcional, paralelo, robô e remover não exigem. |
