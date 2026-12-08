@@ -101,7 +101,9 @@ export function tanqueDaLinha(q: QuestionarioDoPlano, l: Record<string, string> 
 export function planoDeOs(resultado: ResultadoCalculo, aceitosIds: string[], questionarios: QuestionarioDoPlano[]): PlanoDeOs {
   const aceitos = new Set(aceitosIds);
   const itens = resultado.itens.filter((i) => !i.removido && aceitos.has(i.id));
-  const diasIntegracao = itens.filter((i) => i.tipo === "integracao").reduce((s, i) => s + Math.max(0, Math.ceil(i.dias)), 0);
+  // Integração: dentro da mobilização (propostas antigas: item próprio).
+  const diasIntegracao = itens.reduce((s, i) => s + Math.max(0, Math.ceil(
+    i.tipo === "integracao" ? i.dias : i.tipo === "mobilizacao" ? i.integracao?.dias ?? 0 : 0)), 0);
   const porId = new Map(questionarios.map((q) => [q.id, q]));
   const oss = itens.filter((i) => i.tipo === "servico").map((i): OsPlanejada => {
     const q = i.questionarioId ? porId.get(i.questionarioId) : undefined;
