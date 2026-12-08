@@ -124,7 +124,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     try {
       const r = await fetch(`/api/propostas/${p.id}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titulo, local, distanciaKm: km, margemPct: margemNum, ajustes: v.ajustes, validadeDias: validade, condicoes }),
+        body: JSON.stringify({ titulo, local, distanciaKm: km, margemPct: margemNum, ajustes: v.ajustes, validadeDias: validade, condicoes, versao: p.atualizado_em }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { setErro(d.erro || "Falha ao salvar."); return; }
@@ -210,7 +210,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <div><span className="detalhe">Preço</span><div style={{ fontSize: 26, fontWeight: 800 }}>{R$(t.preco)}</div></div>
           {t.precoComOpcionais !== t.preco && <div><span className="detalhe">Com opcionais</span><div style={{ fontSize: 18, fontWeight: 700 }}>{R$(t.precoComOpcionais)}</div></div>}
           <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{t.prazoDias} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${t.prazoComOpcionais} com opcionais)` : ""}</div></div>
-          <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.abaixoMinimo ? "var(--perigo)" : "var(--sucesso)" }}>{t.abaixoMinimo ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
+          <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.margemPct < t.margemMinima - 0.005 ? "var(--perigo)" : "var(--sucesso)" }}>{t.margemPct < t.margemMinima - 0.005 ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
         </div>
         <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="composicao">Composição do preço</p>
         <table aria-labelledby="composicao" style={{ borderCollapse: "collapse", fontSize: 14 }}>
@@ -222,7 +222,9 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
             <tr style={{ borderTop: "1px solid var(--borda)", fontWeight: 700 }}><td style={{ padding: "4px 16px 2px 0" }}>Preço</td><td style={{ textAlign: "right", padding: "4px 12px 2px" }}>{R$(t.preco)}</td><td style={{ textAlign: "right" }}>100%</td></tr>
           </tbody>
         </table>
-        {t.abaixoMinimo && <p role="alert" style={{ color: "var(--perigo)", fontWeight: 600, margin: "10px 0 0" }}>⚠ Margem abaixo de {pct(t.margemMinima)}: a proposta vai precisar de aprovação da Gerência.</p>}
+        {t.abaixoMinimo && <p role="alert" style={{ color: "var(--perigo)", fontWeight: 600, margin: "10px 0 0" }}>
+          ⚠ {t.margemPct < t.margemMinima - 0.005 ? `Margem abaixo de ${pct(t.margemMinima)}` : `Item opcional com margem abaixo de ${pct(t.margemMinima)}`}: a proposta vai precisar de aprovação da Gerência.
+        </p>}
         {res.estimado && <p style={{ color: "var(--pendente)", fontWeight: 600, margin: "6px 0 0" }}>⚠ Estimada: há dados em branco no questionário (veja os avisos dos itens).</p>}
         {res.avisos.map((a, i) => <p key={i} className="detalhe" style={{ color: "var(--pendente)", margin: "4px 0 0" }}>⚠ {a}</p>)}
       </div>
@@ -502,7 +504,7 @@ function PainelSituacao({ p, itens, perfil, abaixoMinimo, sujo, oportunidades, o
       const r = await fetch(`/api/propostas/${p.id}/situacao`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          acao, motivo, envio: acao === "enviar" ? { data: dataEnvio, processoId: processo === "nenhuma" ? null : processo } : undefined,
+          acao, motivo, versao: p.atualizado_em, envio: acao === "enviar" ? { data: dataEnvio, processoId: processo === "nenhuma" ? null : processo } : undefined,
           resposta: acao === "responder" ? { aceitos: Array.from(aceitos), data: dataResposta } : undefined,
         }),
       });

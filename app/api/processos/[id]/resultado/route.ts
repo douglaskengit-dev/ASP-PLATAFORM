@@ -3,6 +3,7 @@ import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
 import { faltaMigracaoCrm, MSG_MIGRACAO_CRM, situacaoPropostaAtual } from "@/lib/processos/crm-api";
 import { conferirMudanca, erroDasRegras, situacaoDoBanco } from "@/lib/processos/regras-status";
 import { hojeBrasil, podeUsarCrm, validarResultado } from "@/lib/validacao";
+import { propostaAcompanhaVersao } from "@/lib/propostas/sincronizar";
 
 export const runtime = "nodejs";
 
@@ -32,6 +33,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const regras = conferirMudanca(situacaoDoBanco(atual, await situacaoPropostaAtual(supabase, params.id)), { resultado: v.resultado });
   const erroRegra = erroDasRegras(regras, profile.perfil, corpo.justificativa as string | undefined);
   if (erroRegra) return NextResponse.json({ erro: erroRegra, regras }, { status: 422 });
+  // Só conferir (o Fechar ganho confere antes de criar o projeto e as OSs).
+  if (corpo.soConferir === true) return NextResponse.json({ ok: true, conferido: true });
   const just = regras.length ? String(corpo.justificativa).trim().slice(0, 500) : null;
 
   const agora = new Date().toISOString();
@@ -50,25 +53,34 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   };
   if (v.resultado !== "aberta") Object.assign(mudanca, { proxima_acao: null, proxima_acao_em: null });
 
-  const { error } = await supabase.from("gp_processos").update(mudanca).eq("id", params.id);
+  // Só grava se ninguém mudou a oportunidade desde a leitura (o histórico é reescrito inteiro).
+  const { data: gravou, error } = await supabase.from("gp_processos").update(mudanca).eq("id", params.id).eq("updated_at", atual.updated_at).select("id");
   if (error && faltaMigracaoCrm(error)) return NextResponse.json({ erro: MSG_MIGRACAO_CRM }, { status: 409 });
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
-  if (v.resultado !== "aberta") await fecharPropostaAtual(supabase, params.id, v.resultado, v.data || hoje, profile.id);
-  return NextResponse.json({ ok: true, resultado: v.resultado });
+  if (!gravou?.length) return NextResponse.json({ erro: "Outra pessoa alterou a oportunidade ao mesmo tempo. Atualize a tela e tente de novo." }, { status: 409 });
+  const aviso = v.resultado !== "aberta" ? await fecharPropostaAtual(supabase, params.id, v.resultado, v.data || hoje, profile.id) : null;
+  return NextResponse.json({ ok: true, resultado: v.resultado, ...(aviso ? { aviso } : {}) });
 }
 
 /** Ganha: a versão mais nova da proposta, se ainda "enviada" e nenhuma outra
  *  aceita, vira aceita. Perdida: a mais nova "enviada" vira recusada.
  *  Complementar: sem a migração 20261121100000 (ou sem versões), não faz nada. */
-async function fecharPropostaAtual(supabase: any, processoId: string, resultado: "ganha" | "perdida", dia: string, autor: string) {
+async function fecharPropostaAtual(supabase: any, processoId: string, resultado: "ganha" | "perdida", dia: string, autor: string): Promise<string | null> {
   try {
     const { data: versoes } = await supabase.from("gp_processo_propostas").select("*")
       .eq("processo_id", processoId).order("versao", { ascending: false });
     const atual = versoes?.[0];
-    if (!atual || atual.situacao !== "enviada") return;
-    if (resultado === "ganha" && versoes.some((x: any) => x.situacao === "aceita")) return;
-    await supabase.from("gp_processo_propostas")
-      .update({ situacao: resultado === "ganha" ? "aceita" : "recusada", situacao_em: dia, situacao_por: autor })
-      .eq("id", atual.id);
-  } catch { /* segue: a oportunidade já foi fechada */ }
+    if (!atual || atual.situacao !== "enviada") return null;
+    if (resultado === "ganha" && versoes.some((x: any) => x.situacao === "aceita")) return null;
+    const situacao = resultado === "ganha" ? "aceita" : "recusada";
+    const { data } = await supabase.from("gp_processo_propostas")
+      .update({ situacao, situacao_em: dia, situacao_por: autor })
+      .eq("id", atual.id).eq("situacao", "enviada").select("id");
+    if (!data?.length) return null;
+    // A proposta calculada ligada a essa versão recebe a mesma resposta.
+    return await propostaAcompanhaVersao({
+      versaoId: atual.id, situacao, dia, autorId: autor,
+      origem: resultado === "ganha" ? "Oportunidade marcada como ganha no Follow-up" : "Oportunidade marcada como perdida no Follow-up",
+    });
+  } catch { return null; /* segue: a oportunidade já foi fechada */ }
 }

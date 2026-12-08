@@ -260,6 +260,12 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, perf
     const f = { ...feitos, os: { ...feitos.os } };
     const salvar = () => setFeitos({ ...f, os: { ...f.os } });
     try {
+      // Confere no servidor as regras do ganho (proposta, valor, justificativa)
+      // ANTES de criar o projeto e as OSs: se o ganho for recusado, nada é criado.
+      if (!jaGanha && !f.ganho && !f.projetoId) {
+        const j = await passo("ganho", undefined, () => postar(`/api/processos/${op.id}/resultado`, { resultado: "ganha", data: dataGanho, justificativa, soConferir: true }));
+        if (!j) return;
+      }
       if (!f.projetoId) {
         const j = await passo("projeto", undefined, () => postar("/api/projetos", {
           clienteId: op.orgao!.id, codigoProjeto: codigo, pedidoCompra: pedido, endereco, responsavelProjeto: responsavel,

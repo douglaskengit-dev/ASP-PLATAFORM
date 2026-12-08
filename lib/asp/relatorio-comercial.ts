@@ -313,7 +313,7 @@ export function montarTarefas(d: DadosRelatorioComercial): Tarefa[] {
       const dias = pr.aprovado_dia ? diasEntreIso(pr.aprovado_dia, hoje) : 0;
       out.push({
         secao: "propostas_paradas", chave: `pp:${pr.id}`, titulo,
-        detalhe: `Aprovada pela Gerência${pr.aprovado_dia ? ` em ${dataBr(pr.aprovado_dia)}` : ""} e ainda não enviada ao cliente.`,
+        detalhe: `Aprovada${pr.aprovado_dia ? ` em ${dataBr(pr.aprovado_dia)}` : ""} e ainda não enviada ao cliente.`,
         cliente: nomeCliente(pr.orgao_id), link: `/propostas/${pr.id}`, prioridade: dias >= 2 ? "atrasada" : "hoje", ...quem,
       });
     } else if (pr.situacao === "rascunho" && pr.devolvida) {
@@ -392,10 +392,12 @@ export function mensagemAvisoTarefas(r: RelatorioComercial): { titulo: string; m
 }
 
 /** Devolvida pela Gerência: a última passagem do histórico foi
- *  em_aprovacao → rascunho e a proposta segue em rascunho. */
-export function devolucaoDaProposta(situacao: string, historico: { de: string | null; para: string; motivo: string | null; em: string }[],
-  paraDia: (ts: string) => string = (ts) => ts.slice(0, 10)): { dia: string; motivo: string | null } | null {
+ *  em_aprovacao → rascunho, com motivo (devolver exige) e feita por Gerência
+ *  ou Admin — "Voltar para rascunho" pelo próprio Comercial não conta. */
+export function devolucaoDaProposta(situacao: string, historico: { de: string | null; para: string; motivo: string | null; em: string; por?: string | null }[],
+  paraDia: (ts: string) => string = (ts) => ts.slice(0, 10), ehGestor: (por: string | null | undefined) => boolean = () => true): { dia: string; motivo: string | null } | null {
   if (situacao !== "rascunho" || !historico.length) return null;
   const ult = [...historico].sort((a, b) => (a.em < b.em ? 1 : -1))[0];
-  return ult.de === "em_aprovacao" && ult.para === "rascunho" ? { dia: paraDia(ult.em), motivo: ult.motivo || null } : null;
+  if (ult.de !== "em_aprovacao" || ult.para !== "rascunho" || !ult.motivo || !ehGestor(ult.por)) return null;
+  return { dia: paraDia(ult.em), motivo: ult.motivo };
 }

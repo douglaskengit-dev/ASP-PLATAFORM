@@ -82,7 +82,11 @@ export interface Totais {
   custo: number; preco: number; impostos: number; comissao: number; negociacao: number; margem: number; margemPct: number;
   custoComOpcionais: number; precoComOpcionais: number;
   prazoDias: number; prazoComOpcionais: number;
+  /** Margem total abaixo do mínimo, ou algum opcional abaixo do mínimo
+   *  (se o cliente aceitar o opcional, ele entra no valor aceito). */
   abaixoMinimo: boolean; margemMinima: number;
+  /** Algum item opcional com margem abaixo do mínimo. */
+  opcionalAbaixoMinimo?: boolean;
 }
 export interface ResultadoCalculo { itens: ItemCalculado[]; totais: Totais; avisos: string[]; estimado: boolean }
 
@@ -607,6 +611,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   if (!servicos.length) avisos.push("Nenhum item de serviço: confira os serviços marcados e a tabela de equipamentos.");
   else if (!principais.some((i) => i.tipo === "servico")) avisos.push("Todos os itens estão opcionais ou removidos: o total principal fica só com mobilização e integração.");
   const estimado = principais.some((i) => i.estimado);
+  const opcionalAbaixoMinimo = validos.some((i) => i.opcional && i.preco > 0 && i.margemPct < margemMinima - 0.005);
 
   return {
     itens,
@@ -614,7 +619,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custo, preco, impostos, comissao, negociacao, margem, margemPct,
       custoComOpcionais: soma(validos, "custo"), precoComOpcionais: soma(validos, "preco"),
       prazoDias: prazo(principais), prazoComOpcionais: prazo(validos),
-      abaixoMinimo: preco > 0 && margemPct < margemMinima - 0.005, margemMinima,
+      abaixoMinimo: (preco > 0 && margemPct < margemMinima - 0.005) || opcionalAbaixoMinimo, margemMinima, opcionalAbaixoMinimo,
     },
     avisos,
     estimado,

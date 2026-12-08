@@ -189,6 +189,22 @@ test("item opcional não encarece a mobilização nem a integração do total", 
   assert.ok(servicos(opc).find((i) => i.servico === "limpeza").custos.some((c) => c.descricao.includes("dia de viagem")));
 });
 
+test("opcional com margem abaixo do mínimo também pede aprovação da Gerência", () => {
+  const resp = { servicos: ["inspecao_visual", "limpeza"], equipamentos: [{ tag: "TQ", formato: "circular", diametro: "10", altura: "5", sedimentos: "10" }] };
+  const q = [{ id: "a", tipo: "agua", respostas: resp }];
+  const limp = servicos(proposta(q)).find((i) => i.servico === "limpeza");
+  const ok = proposta(q, { ajustes: { [limp.id]: { opcional: true } } });
+  assert.equal(ok.totais.abaixoMinimo, false);
+  assert.equal(ok.totais.opcionalAbaixoMinimo, false);
+  const baixo = proposta(q, { ajustes: { [limp.id]: { opcional: true, margem: 5, justificativa: "teste" } } });
+  perto(baixo.totais.margemPct, 25, 0.05); // o total principal não muda
+  assert.equal(baixo.totais.opcionalAbaixoMinimo, true);
+  assert.equal(baixo.totais.abaixoMinimo, true);
+  // removido não conta
+  const removido = proposta(q, { ajustes: { [limp.id]: { opcional: true, removido: true, margem: 5, justificativa: "teste" } } });
+  assert.equal(removido.totais.abaixoMinimo, false);
+});
+
 test("ajuste fica com o equipamento (TAG), não com a posição da linha", () => {
   const linhas = [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }];
   const r1 = proposta([{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: linhas } }]);

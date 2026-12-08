@@ -9,6 +9,9 @@ import {
 import { validarAjustes, validarDistancia, validarMargem } from "@/lib/propostas/ajustes";
 import { divisorPreco, type Ajustes, type Parametros } from "@/lib/propostas/calculo";
 import { validarValidadeDias } from "@/lib/propostas/fluxo";
+import { mesmaVersao } from "@/lib/asp/usuario-api";
+
+const MSG_ALTERADA = "A proposta foi alterada por outra pessoa (ou mudou de situação) depois que você abriu. Atualize a tela — suas alterações não foram salvas; anote-as antes.";
 
 export const runtime = "nodejs";
 
@@ -106,6 +109,10 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   const p = l.p;
   if (p.situacao !== "rascunho") return NextResponse.json(SO_RASCUNHO, { status: 409 });
   const corpo = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // Concorrência: a tela manda a versão (atualizado_em) que abriu.
+  if (corpo.versao !== undefined && !mesmaVersao(corpo.versao, p.atualizado_em)) {
+    return NextResponse.json({ erro: MSG_ALTERADA, conflitoVersao: true }, { status: 409 });
+  }
 
   const d = validarDistancia(corpo.distanciaKm);
   if ("erro" in d) return NextResponse.json({ erro: d.erro }, { status: 400 });
@@ -134,11 +141,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const base = { parametros, questionarios, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes };
   const r = recalcular(base);
-  const { error } = await supabase.from("gp_propostas").update({
+  const { data: gravou, error } = await supabase.from("gp_propostas").update({
     titulo, local, distancia_km: d.km, margem_pct: m.margem, ajustes: aj.ajustes, ...doc, ...colunasDoResultado(r),
     atualizado_por: a.profile!.id, atualizado_em: new Date().toISOString(),
-  }).eq("id", p.id).eq("situacao", "rascunho");
+  }).eq("id", p.id).eq("situacao", "rascunho").eq("atualizado_em", p.atualizado_em).select("id");
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
+  if (!gravou?.length) return NextResponse.json({ erro: MSG_ALTERADA, conflitoVersao: true }, { status: 409 });
   return NextResponse.json({ ok: true, totais: r.totais });
 }
 

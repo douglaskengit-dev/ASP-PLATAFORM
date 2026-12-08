@@ -13,6 +13,8 @@ import { gerarPdfEnvio } from "@/lib/propostas/envio/pdf";
 import { ehAcaoProposta, PEDE_MOTIVO, resultadoDaResposta, somarDias, transicao, type AcaoProposta } from "@/lib/propostas/fluxo";
 import type { Parametros } from "@/lib/propostas/calculo";
 import { formatarMoeda } from "@/lib/extenso";
+import { mesmaVersao } from "@/lib/asp/usuario-api";
+import { versaoAcompanhaCancelamento } from "@/lib/propostas/sincronizar";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -42,6 +44,11 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (error) return NextResponse.json({ erro: error.message }, { status: 500 });
   if (!p) return NextResponse.json({ erro: "Proposta não encontrada." }, { status: 404 });
   if (p.validade_dias === undefined) return NextResponse.json({ erro: MSG_MIGRACAO }, { status: 409 });
+  // A tela manda a versão (atualizado_em) que estava vendo: se alguém salvou
+  // depois (outra margem, outros ajustes), a ação não vale para o que mudou.
+  if (corpo.versao !== undefined && !mesmaVersao(corpo.versao, p.atualizado_em)) {
+    return NextResponse.json({ erro: "A proposta foi alterada por outra pessoa depois que você abriu. Atualize a tela e confira antes de continuar." }, { status: 409 });
+  }
 
   const base = {
     parametros: p.parametros as Parametros, questionarios: p.questionarios as QuestionarioDaProposta[],
@@ -101,20 +108,35 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     }
   }
 
-  // Muda só se ninguém mudou antes (mesma situação lida acima).
-  const { data: feito, error: eUp } = await admin.from("gp_propostas").update(mud).eq("id", p.id).eq("situacao", p.situacao).select("id");
-  if (eUp) return NextResponse.json({ erro: eUp.message }, { status: 500 });
-  if (!feito?.length) return NextResponse.json({ erro: "A proposta mudou enquanto você trabalhava. Atualize a tela." }, { status: 409 });
+  // Envio: o documento (PDF + Word, com o número) é gerado e guardado ANTES
+  // de mudar a situação — assim a proposta nunca fica "enviada" sem documento
+  // (por exemplo, se o tempo da função acabar no meio).
+  let docEnvio: { caminho: string; nome: string } | null = null;
+  if (acao === "enviar") {
+    const g = await gerarDocumentoEnvio({ p, r, profileId: profile.id, profile, dataEnvio, supabase });
+    if ("erro" in g) return NextResponse.json({ erro: g.erro }, { status: 500 });
+    docEnvio = g;
+    Object.assign(mud, { enviada_em: dataEnvio, enviada_por: profile.id, documento: g.caminho });
+  }
+
+  // Muda só se ninguém mudou antes (mesma situação e mesma versão lidas acima).
+  const { data: feito, error: eUp } = await admin.from("gp_propostas").update(mud)
+    .eq("id", p.id).eq("situacao", p.situacao).eq("atualizado_em", p.atualizado_em).select("id");
+  if (eUp || !feito?.length) {
+    if (docEnvio) await removerArquivos([docEnvio.caminho, docEnvio.caminho.replace(/\.pdf$/, ".docx")]).catch(() => {});
+    if (eUp) return NextResponse.json({ erro: eUp.message }, { status: 500 });
+    return NextResponse.json({ erro: "A proposta mudou enquanto você trabalhava. Atualize a tela." }, { status: 409 });
+  }
 
   let extra: Record<string, unknown> = {};
-  if (acao === "enviar") {
-    const res = await registrarEnvio({ p, r, profileId: profile.id, profile, dataEnvio, processoId, criarProcesso, supabase });
-    if ("erro" in res) {
-      // Volta para aprovada: nada foi enviado.
-      await admin.from("gp_propostas").update({ situacao: "aprovada" }).eq("id", p.id).eq("situacao", "enviada");
-      return NextResponse.json({ erro: res.erro }, { status: 500 });
-    }
-    extra = res;
+  if (acao === "enviar" && docEnvio) {
+    // A proposta já está enviada, com o documento. O Follow-up é o passo
+    // seguinte: se falhar, a proposta segue enviada e a tela avisa.
+    extra = await registrarNoFollowup({ p, r, profileId: profile.id, dataEnvio, processoId, criarProcesso, supabase, doc: docEnvio });
+  }
+  if (acao === "cancelar" && p.situacao === "enviada") {
+    const aviso = await versaoAcompanhaCancelamento({ versaoId: p.processo_versao_id || null, dia: hojeBrasil(), autorId: profile.id });
+    if (aviso) extra.aviso = aviso;
   }
 
   // Resposta: a versão da proposta no Follow-up acompanha (aceita / recusada) e o valor da oportunidade vira o aceito.
@@ -151,12 +173,12 @@ async function sincronizarFollowup(supabase: ReturnType<typeof getSupabaseRouteC
   return null;
 }
 
-async function registrarEnvio(a: {
-  p: any; r: ReturnType<typeof recalcular>; profileId: string; profile?: any; dataEnvio: string; processoId: string | null; criarProcesso: boolean;
+/** PDF + Word do envio, guardados no storage da proposta. */
+async function gerarDocumentoEnvio(a: {
+  p: any; r: ReturnType<typeof recalcular>; profileId: string; profile?: any; dataEnvio: string;
   supabase: ReturnType<typeof getSupabaseRouteClient>;
-}): Promise<{ processoId: string | null; versao: number | null } | { erro: string }> {
+}): Promise<{ caminho: string; nome: string } | { erro: string }> {
   const { p, r, supabase } = a;
-  const admin = getSupabaseAdmin();
   // Proposta completa no modelo da ASP (PDF + Word, com número NN/MG/AA).
   // Sem a migração do documento: o PDF simples de antes.
   let pdf: Buffer;
@@ -177,58 +199,67 @@ async function registrarEnvio(a: {
     }
   } catch (e: any) { return { erro: `Falha ao gerar o PDF: ${e?.message || e}` }; }
 
-  let processoId = a.processoId;
-  if (a.criarProcesso) {
-    const base = { criado_por: a.profileId, etapa: ETAPA_PROPOSTA, documentos: {}, arquivos: {}, titulo: p.titulo, orgao_id: p.orgao_id };
-    let { data, error } = await supabase.from("gp_processos").insert({ ...base, responsavel_id: a.profileId }).select("id").single();
-    if (error) ({ data, error } = await supabase.from("gp_processos").insert(base).select("id").single());
-    if (error || !data) return { erro: `Falha ao criar a oportunidade: ${error?.message || "sem retorno"}` };
-    processoId = data.id;
-  }
-
-  let versao: number | null = null;
-  let versaoId: string | null = null;
-  let caminho = `propostas/${p.id}/enviada-${Date.now()}.pdf`;
-  if (processoId) {
-    const t = r.totais;
-    const obs = `Proposta calculada na plataforma (Ref. ${String(p.id).slice(0, 8).toUpperCase()}).` +
-      (t.precoComOpcionais !== t.preco ? ` Com opcionais: R$ ${formatarMoeda(t.precoComOpcionais)}.` : "");
-    for (let tentativa = 0; tentativa < 3 && !versaoId; tentativa++) {
-      const { data: ultima } = await supabase.from("gp_processo_propostas").select("versao")
-        .eq("processo_id", processoId).order("versao", { ascending: false }).limit(1).maybeSingle();
-      const v = (ultima?.versao || 0) + 1;
-      const { data, error } = await supabase.from("gp_processo_propostas").insert({
-        processo_id: processoId, versao: v, data: a.dataEnvio, valor: t.preco, observacao: obs, criado_por: a.profileId,
-        validade: somarDias(a.dataEnvio, p.validade_dias),
-      }).select("id, versao").single();
-      if (error && (error as any).code === "23505") continue;
-      if (error) return { erro: `Falha ao registrar a versão no Follow-up: ${error.message}` };
-      versao = data.versao; versaoId = data.id;
-    }
-    if (!versaoId) return { erro: "Outra versão foi registrada ao mesmo tempo no Follow-up. Tente de novo." };
-    caminho = `${processoId}/propostas/v${versao}-${Date.now()}.pdf`;
-  }
-
+  const caminho = `propostas/${p.id}/enviada-${Date.now()}.pdf`;
   try {
     await uploadArquivo(caminho, pdf, "application/pdf");
     // O Word enviado fica ao lado do PDF (mesmo nome, .docx).
     if (docx) await uploadArquivo(caminho.replace(/\.pdf$/, ".docx"), docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   } catch (e: any) {
-    if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
+    await removerArquivos([caminho]).catch(() => {});
     return { erro: e?.message || "Falha ao salvar o PDF." };
   }
-  if (versaoId) {
-    await supabase.from("gp_processo_propostas").update({ arquivo: caminho, arquivo_nome: nome }).eq("id", versaoId);
-    await supabase.from("gp_processos").update({ valor: r.totais.preco, updated_at: new Date().toISOString() }).eq("id", processoId!);
+  return { caminho, nome };
+}
+
+/** Versão no Follow-up (e a oportunidade nova, se pedida), apontando para o
+ *  documento já guardado. Se algo falhar, desfaz o que criou aqui e devolve
+ *  um aviso — a proposta continua enviada. */
+async function registrarNoFollowup(a: {
+  p: any; r: ReturnType<typeof recalcular>; profileId: string; dataEnvio: string; processoId: string | null; criarProcesso: boolean;
+  supabase: ReturnType<typeof getSupabaseRouteClient>; doc: { caminho: string; nome: string };
+}): Promise<{ processoId: string | null; versao: number | null; aviso?: string }> {
+  const { p, r, supabase } = a;
+  const admin = getSupabaseAdmin();
+  let processoId = a.processoId;
+  let criado: string | null = null;
+  const falhou = async (msg: string) => {
+    if (criado) await supabase.from("gp_processos").delete().eq("id", criado);
+    return { processoId: null, versao: null, aviso: `Envio registrado na proposta, mas não no Follow-up: ${msg}` };
+  };
+  if (a.criarProcesso) {
+    const base = { criado_por: a.profileId, etapa: ETAPA_PROPOSTA, documentos: {}, arquivos: {}, titulo: p.titulo, orgao_id: p.orgao_id };
+    let { data, error } = await supabase.from("gp_processos").insert({ ...base, responsavel_id: a.profileId }).select("id").single();
+    if (error) ({ data, error } = await supabase.from("gp_processos").insert(base).select("id").single());
+    if (error || !data) return falhou(`falha ao criar a oportunidade (${error?.message || "sem retorno"}).`);
+    processoId = criado = data.id;
   }
-  const { error } = await admin.from("gp_propostas").update({
-    enviada_em: a.dataEnvio, enviada_por: a.profileId, processo_id: processoId ?? p.processo_id, processo_versao_id: versaoId, documento: caminho,
-  }).eq("id", p.id);
+  if (!processoId) return { processoId: null, versao: null };
+
+  const t = r.totais;
+  const obs = `Proposta calculada na plataforma (Ref. ${String(p.id).slice(0, 8).toUpperCase()}).` +
+    (t.precoComOpcionais !== t.preco ? ` Com opcionais: R$ ${formatarMoeda(t.precoComOpcionais)}.` : "");
+  let versao: number | null = null;
+  let versaoId: string | null = null;
+  for (let tentativa = 0; tentativa < 3 && !versaoId; tentativa++) {
+    const { data: ultima } = await supabase.from("gp_processo_propostas").select("versao")
+      .eq("processo_id", processoId).order("versao", { ascending: false }).limit(1).maybeSingle();
+    const v = (ultima?.versao || 0) + 1;
+    const { data, error } = await supabase.from("gp_processo_propostas").insert({
+      processo_id: processoId, versao: v, data: a.dataEnvio, valor: t.preco, observacao: obs, criado_por: a.profileId,
+      validade: somarDias(a.dataEnvio, p.validade_dias), arquivo: a.doc.caminho, arquivo_nome: a.doc.nome,
+    }).select("id, versao").single();
+    if (error && (error as any).code === "23505") continue;
+    if (error) return falhou(`${error.message}. Registre a versão à mão no Follow-up.`);
+    versao = data.versao; versaoId = data.id;
+  }
+  if (!versaoId) return falhou("outra versão foi registrada ao mesmo tempo. Registre a versão à mão no Follow-up.");
+
+  const { error } = await admin.from("gp_propostas").update({ processo_id: processoId, processo_versao_id: versaoId }).eq("id", p.id);
   if (error) {
-    await removerArquivos([caminho]);
-    if (versaoId) await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
-    return { erro: error.message };
+    await supabase.from("gp_processo_propostas").delete().eq("id", versaoId);
+    return falhou(error.message);
   }
+  await supabase.from("gp_processos").update({ valor: t.preco, updated_at: new Date().toISOString() }).eq("id", processoId);
   return { processoId, versao };
 }
 
