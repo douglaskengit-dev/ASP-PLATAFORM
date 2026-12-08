@@ -222,6 +222,11 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
   const [abriuFuncoes, setAbriuFuncoes] = useState(false);
   const [pendentesPermissoes, setPendentesPermissoes] = useState(0);
   const estadoFuncoes = useFuncoesAdmin(!!autorizado && abriuFuncoes);
+  // Funções criadas, reordenadas ou desativadas nas outras abas já valem nos
+  // seletores de Função da aba Usuários (sem recarregar a lista de usuários).
+  useEffect(() => {
+    if (abriuFuncoes && !estadoFuncoes.tabelaAusente && estadoFuncoes.funcoes.length) setFuncoesCad(estadoFuncoes.funcoes);
+  }, [abriuFuncoes, estadoFuncoes.funcoes, estadoFuncoes.tabelaAusente]);
 
   const [novoEmail, setNovoEmail] = useState("");
   const [novoNome, setNovoNome] = useState("");
@@ -327,8 +332,12 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
       setUsuarios(dados.usuarios || []);
       setAcesso(dados.acesso || {});
       setFuncoesCad(Array.isArray(dados.funcoes) ? dados.funcoes : null);
-      setNomes({});
-      setLinhas({});
+      // Recarga silenciosa (depois de renomear uma função) não apaga o que o
+      // admin está digitando nem as mensagens das linhas.
+      if (!silencioso) {
+        setNomes({});
+        setLinhas({});
+      }
     } catch (err: any) {
       setErro(err.message || "Erro ao carregar usuários.");
     } finally {
@@ -608,7 +617,9 @@ export default function AdminUsuariosConteudo({ onAlterado }: { onAlterado?: (al
   useEffect(() => { onAlterado?.(alterado); }, [alterado, onAlterado]);
   useEffect(() => () => onAlterado?.(false), [onAlterado]);
 
-  const aoMudarFuncoes = useCallback(() => { carregar(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Só recarrega os usuários quando a mudança mexe neles (renomear função);
+  // reordenar, criar, excluir ou mudar permissões não precisa.
+  const aoMudarFuncoes = useCallback((usuarios?: boolean) => { if (usuarios) carregar(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function trocarAba(nova: Aba) {
     if (nova === aba) return;

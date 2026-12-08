@@ -27,6 +27,16 @@ export async function POST(req: NextRequest) {
   }
 
   const admin = getSupabaseAdmin();
+  // Tudo de uma vez pela RPC (migração 20261226100000); sem ela, grava uma a uma.
+  const { error: erroRpc } = await admin.rpc("gp_reordenar_funcoes", { p_ids: ids });
+  if (!erroRpc) {
+    const depois = await carregarFuncoesComUso();
+    return NextResponse.json({ ok: true, funcoes: depois.funcoes });
+  }
+  if (!/gp_reordenar_funcoes|PGRST202|function/i.test(`${erroRpc.code} ${erroRpc.message}`)) {
+    console.error("[admin/funcoes] ordem (rpc):", erroRpc.code, erroRpc.message);
+    return NextResponse.json({ erro: "Não foi possível gravar a ordem. Recarregue e tente de novo." }, { status: 500 });
+  }
   const mudar = ids
     .map((id: string, i: number) => ({ id, ordem: i + 1 }))
     .filter((x: { id: string; ordem: number }) => funcoes.find((f) => f.id === x.id)?.ordem !== x.ordem);
