@@ -85,7 +85,7 @@ interface Confirmacao {
   acao: () => Promise<void>;
 }
 
-export function AbaFuncoes({ estado, onMudou }: { estado: EstadoFuncoes; onMudou: () => void }) {
+export function AbaFuncoes({ estado, onMudou, onPendentes }: { estado: EstadoFuncoes; onMudou: () => void; onPendentes?: (n: number) => void }) {
   const { funcoes, setFuncoes, carregando, erro, tabelaAusente, carregar } = estado;
   const lista = useMemo(() => ordenarFuncoes(funcoes), [funcoes]);
 
@@ -104,6 +104,14 @@ export function AbaFuncoes({ estado, onMudou }: { estado: EstadoFuncoes; onMudou
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [confirmar, setConfirmar] = useState<Confirmacao | null>(null);
   const [confirmando, setConfirmando] = useState(false);
+
+  // Nº de alterações não salvas (renomear em aberto ou função nova digitada):
+  // quem abriu a aba avisa antes de trocar de aba ou fechar.
+  const pendentes = funcoes.filter((f) => {
+    const d = rascunhos[f.id];
+    return !!d && (normalizarEspacos(d.nome) !== f.nome || normalizarEspacos(d.nome_rdo) !== (f.nome_rdo || ""));
+  }).length + (novoNome.trim() ? 1 : 0);
+  useEffect(() => { onPendentes?.(pendentes); }, [pendentes, onPendentes]);
 
   const rdoSugerido = nomeRdoPadrao(novoNome);
   const rdoCriar = rdoEditado ? novoRdo : rdoSugerido;

@@ -451,8 +451,11 @@ A tela Administração de usuários tem três abas: Usuários, Funções e Permi
 - Se o e-mail não puder ser enviado, use **Copiar link** e mande por outro meio, ou **Reenviar convite** depois.
 - **Enviar link de redefinição por e-mail**: para quem esqueceu a senha (vale 1 h).
 - **Desativar**: o sistema mostra os agendamentos futuros da pessoa e a retira dessas equipes. Se algum ficar sem equipe, Comercial e Gerência são avisados.
+- **Mudar a Área e excluir**: trocar a Área / Acesso de alguém abre uma confirmação (com aviso quando é para ou de Administrador). Excluir abre uma janela que lembra que a exclusão não tem volta e só vale para quem não tem histórico; ali mesmo há Desativar em vez disso, que bloqueia o acesso e mantém o histórico.
 
 Proteções: e-mail não se repete; você não pode rebaixar, desativar ou excluir a si mesmo; o último administrador ativo não pode ser removido.
+
+**Alterações não salvas**: se houver um nome em edição, um usuário ou uma função digitados e não criados, um renomear de função ou permissões marcadas sem salvar, o sistema pergunta antes de trocar de aba ou fechar a janela.
 
 **Funções**: crie, renomeie (os usuários são atualizados), reordene, desative ou reative funções. Cada uma tem o **nome no RDO** (ex.: "Técnico de operações"). Uma função em uso não pode ser excluída, só desativada.
 
