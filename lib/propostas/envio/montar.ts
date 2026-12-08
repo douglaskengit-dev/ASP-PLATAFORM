@@ -4,7 +4,7 @@
 import { formatarMoeda } from "@/lib/extenso";
 import { QUESTIONARIOS, colunaVisivel, type Coluna, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 import type { ItemCalculado, ResultadoCalculo } from "../calculo";
-import type { Assinante, Bloco, DadosDocumento, DocumentoProposta, Elemento, GrupoCheck, Secao, SecaoBloco } from "./tipos";
+import { ROTULO_SECAO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type GrupoCheck, type Secao, type SecaoBloco } from "./tipos";
 
 export interface QuestionarioMontagem { id: string; tipo: TipoQuestionario; respostas: Respostas }
 
@@ -180,12 +180,17 @@ export function blocosEscolhidos(blocos: Bloco[], modulos: Set<string>, ligados:
     .sort((a, b) => a.ordem - b.ordem);
 }
 
-function trocar(e: Elemento, f: (s: string) => string): Elemento {
+/** Aplica f (troca dos marcadores {cliente}, {local}, {servicos}) em todo texto do elemento. */
+export function trocar(e: Elemento, f: (s: string) => string): Elemento {
+  const op = (s: string | undefined) => (s ? f(s) : s);
   switch (e.t) {
     case "p": case "sub": return { ...e, texto: f(e.texto) };
     case "lista": return { ...e, itens: e.itens.map(f) };
-    case "ficha": return { ...e, linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]) };
-    case "check": return { ...e, grupos: e.grupos.map((g) => ({ ...g, linhas: g.linhas.map((l) => ({ ...l, texto: f(l.texto) })) })) };
+    case "ficha": case "valores": return { ...e, titulo: op(e.titulo), linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]) };
+    case "tabela": return { ...e, titulo: op(e.titulo), cab: e.cab.map(f), linhas: e.linhas.map((l) => l.map(f)) };
+    case "check": return { ...e, grupos: e.grupos.map((g) => ({ ...g, titulo: f(g.titulo), linhas: g.linhas.map((l) => ({ ...l, texto: f(l.texto) })) })) };
+    case "imagens": return { ...e, legenda: op(e.legenda), itens: e.itens.map((i) => ({ ...i, legenda: op(i.legenda) })) };
+    case "termo": return { ...e, titulo: f(e.titulo), valor: f(e.valor) };
     default: return e;
   }
 }
@@ -351,5 +356,22 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
       att: [att, limpo(d.attCargo)].filter(Boolean).join(" / "), tel: limpo(d.tel), email: limpo(d.email),
     },
     carta, assinantes, secoes, rascunho: e.rascunho, nomeArquivo,
+  };
+}
+
+/** Exemplo usado na prévia de um texto da biblioteca. */
+export const EXEMPLO_PREVIA = { cliente: "Cliente Exemplo Ltda.", local: "Campinas / SP", servicos: "inspeção visual e limpeza em tanque de água potável" };
+
+/** Documento só com o texto em edição (prévia na biblioteca), com os
+ *  marcadores trocados pelo exemplo. Sem capa e sem carta. */
+export function montarPrevia(b: Pick<Bloco, "secao" | "conteudo">): DocumentoProposta {
+  const sub = (s: string) => s.replace(/\{cliente\}/g, EXEMPLO_PREVIA.cliente).replace(/\{local\}/g, EXEMPLO_PREVIA.local).replace(/\{servicos\}/g, EXEMPLO_PREVIA.servicos);
+  return {
+    capa: { titulo: "Prévia do texto", mesAno: "", cliente: EXEMPLO_PREVIA.cliente, numero: "", att: "", tel: "", email: "" },
+    carta: { cidadeData: "", cliente: "", att: "", saudacao: "", ref: "", elementos: [], fecho: "" },
+    assinantes: [],
+    secoes: [{ titulo: `${(ROTULO_SECAO[b.secao] || b.secao).toUpperCase()} (PRÉVIA)`, elementos: b.conteudo.map((x) => trocar(x, sub)) }],
+    rascunho: false,
+    nomeArquivo: "previa-texto",
   };
 }

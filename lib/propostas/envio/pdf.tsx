@@ -198,12 +198,13 @@ function Moldura({ logos, rascunho }: { logos: Record<string, ImagemLida | null>
   </>;
 }
 
-function Pdf({ d, imgs, logos }: { d: DocumentoProposta; imgs: Imgs; logos: Record<string, ImagemLida | null> }) {
+function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; logos: Record<string, ImagemLida | null>; soSecoes?: boolean }) {
   const c = d.capa;
   const linhasCapa: [string, string][] = [["Att.:", c.att], ["Tel.:", c.tel], ["E-mail:", c.email]].filter(([, v]) => v) as [string, string][];
   const nAss = d.assinantes.length;
   return (
     <Document title={c.titulo} author="ASP Serviços Industriais Ltda.">
+      {!soSecoes && <>
       <Page size="A4" style={s.pagina}>
         <Moldura logos={logos} rascunho={d.rascunho} />
         <Text style={s.capaTitulo}>{c.titulo}</Text>
@@ -246,6 +247,7 @@ function Pdf({ d, imgs, logos }: { d: DocumentoProposta; imgs: Imgs; logos: Reco
           })}
         </View>
       </Page>
+      </>}
 
       <Page size="A4" style={s.pagina}>
         <Moldura logos={logos} rascunho={d.rascunho} />
@@ -269,7 +271,8 @@ function fontes(d: DocumentoProposta): string[] {
   return Array.from(out);
 }
 
-export async function gerarPdfEnvio(d: DocumentoProposta): Promise<Buffer> {
+/** soSecoes: só as seções, sem capa e carta (prévia de um texto da biblioteca). */
+export async function gerarPdfEnvio(d: DocumentoProposta, opts: { soSecoes?: boolean } = {}): Promise<Buffer> {
   const imgs: Imgs = new Map();
   for (const src of fontes(d)) imgs.set(src, await lerImagem(src));
   const logos = {
@@ -277,5 +280,5 @@ export async function gerarPdfEnvio(d: DocumentoProposta): Promise<Buffer> {
     abendi: await lerImagem("modelo:logo-abendi.jpg"),
     selo: await lerImagem("modelo:selo-rodape.png"),
   };
-  return renderToBuffer(<Pdf d={d} imgs={imgs} logos={logos} />);
+  return renderToBuffer(<Pdf d={d} imgs={imgs} logos={logos} soSecoes={opts.soSecoes} />);
 }

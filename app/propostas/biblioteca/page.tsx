@@ -283,6 +283,29 @@ function Editor({ b, set, ed, ocupado, salvar, fechar, apagar }: {
   salvar: () => void; fechar: () => void; apagar?: () => void;
 }) {
   const [tipoNovo, setTipoNovo] = useState<TipoElemento>("p");
+  const [previa, setPrevia] = useState<{ gerando: boolean; erro: string | null }>({ gerando: false, erro: null });
+  /** Abre o PDF do texto como está na tela (sem salvar). A aba é aberta já
+   *  no clique, para o navegador não bloquear como pop-up. */
+  async function verPrevia() {
+    const aba = window.open("", "_blank");
+    setPrevia({ gerando: true, erro: null });
+    try {
+      const r = await fetch("/api/propostas/biblioteca/previa", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bloco: b }) });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        aba?.close();
+        setPrevia({ gerando: false, erro: j.erro || "Falha ao gerar a prévia." });
+        return;
+      }
+      const url = URL.createObjectURL(await r.blob());
+      if (aba) aba.location.href = url; else window.location.assign(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setPrevia({ gerando: false, erro: null });
+    } catch {
+      aba?.close();
+      setPrevia({ gerando: false, erro: "Falha ao gerar a prévia." });
+    }
+  }
   const mudar = (p: Partial<Bloco>) => set({ ...b, ...p });
   const mudarEl = (i: number, e: Elemento) => mudar({ conteudo: b.conteudo.map((x, j) => (j === i ? e : x)) });
   const mover = (i: number, d: number) => {
@@ -344,7 +367,9 @@ function Editor({ b, set, ed, ocupado, salvar, fechar, apagar }: {
       </div>
     </fieldset>
 
+      {previa.erro && <p className="erro-texto" role="alert" style={{ margin: 0 }}>Prévia: {previa.erro}</p>}
       <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
+        <button type="button" className="btn-sec" disabled={previa.gerando} onClick={verPrevia} title="PDF deste texto como está na tela, no formato da proposta">{previa.gerando ? "Gerando…" : "Prévia (PDF)"}</button>
         {apagar && ed && <button type="button" className="btn-sec btn-perigo" disabled={ocupado} onClick={apagar}>Apagar</button>}
         <span style={{ flex: 1 }} />
         <button type="button" className="btn-sec" onClick={fechar}>{ed ? "Cancelar" : "Fechar"}</button>

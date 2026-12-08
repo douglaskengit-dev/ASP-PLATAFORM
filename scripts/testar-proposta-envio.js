@@ -252,3 +252,26 @@ test("Fotos: a foto enviada entra no Word e no PDF (storage simulado)", async ()
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   delete require.cache[alvo];
 });
+
+// ── Prévia de um texto da biblioteca ─────────────────────────────────────
+const { montarPrevia, trocar } = require(path.join(RAIZ, "lib/propostas/envio/montar.ts"));
+
+test("Prévia: só o texto, com os marcadores trocados em todos os tipos", async () => {
+  const doc = montarPrevia({ secao: "termos", conteudo: [
+    { t: "p", texto: "Para {cliente}." },
+    { t: "tabela", titulo: "Em {local}", cab: ["{servicos}"], linhas: [["{cliente}"]] },
+    { t: "valores", linhas: [["{cliente}", "1"]] },
+    { t: "termo", titulo: "Local", valor: "{local}" },
+  ] });
+  const txt = JSON.stringify(doc.secoes);
+  assert.ok(!/\{(cliente|local|servicos)\}/.test(txt), txt);
+  assert.equal(doc.secoes.length, 1);
+  assert.match(doc.secoes[0].titulo, /TERMOS.*PRÉVIA/);
+  const f = (s) => s.toUpperCase();
+  assert.deepEqual(trocar({ t: "imagens", itens: [{ src: "modelo:a.jpg", legenda: "x" }], legenda: "y" }, f), { t: "imagens", itens: [{ src: "modelo:a.jpg", legenda: "X" }], legenda: "Y" });
+  const pdf = await gerarPdfEnvio(montarPrevia(BLOCOS_PADRAO.find((b) => b.conteudo.some((e) => e.t === "imagens"))), { soSecoes: true });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  // Sem capa e carta: bem menor que o documento inteiro.
+  const inteiro = await gerarPdfEnvio(exemplo([AGUA]));
+  assert.ok((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length < (inteiro.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length);
+});
