@@ -5,7 +5,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { getProfileAtual, getSupabaseRouteClient } from "@/lib/supabase/route";
 import { podeUsarCrm } from "@/lib/validacao";
 import { BLOCOS_PADRAO } from "@/lib/propostas/envio/blocos-padrao";
-import { RE_IMAGEM, normalizarBloco, normalizarConfig, podeEditarBiblioteca } from "@/lib/propostas/envio/biblioteca";
+import { PASTA_FOTOS, RE_IMAGEM, normalizarBloco, normalizarConfig, podeEditarBiblioteca, type FotoTela } from "@/lib/propostas/envio/biblioteca";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { BUCKET } from "@/lib/processos/arquivos";
 import { lerImagem } from "@/lib/propostas/envio/arquivos";
 import { DIRETOR_PADRAO, lerBlocos } from "@/lib/propostas/envio/servidor";
 
@@ -42,14 +44,34 @@ async function materializar(supabase: ReturnType<typeof getSupabaseRouteClient>,
   return e2;
 }
 
+/** Fotos para escolher: as enviadas (mais novas primeiro) e as do modelo. */
+async function listarFotos(): Promise<FotoTela[]> {
+  const enviadas: FotoTela[] = [];
+  try {
+    const { data } = await getSupabaseAdmin().storage.from(BUCKET).list(PASTA_FOTOS, { limit: 500, sortBy: { column: "created_at", order: "desc" } });
+    for (const o of data || []) {
+      const src = `foto:${o.name}`;
+      if (RE_IMAGEM.test(src)) enviadas.push({ src, nome: `Enviada em ${dataCurta(o.created_at)}`, enviada: true });
+    }
+  } catch { /* sem storage: só as do modelo */ }
+  let modelo: FotoTela[] = [];
+  try {
+    modelo = (await readdir(path.join(process.cwd(), "lib/propostas/modelo/imagens")))
+      .filter((f) => /^[a-z0-9][a-z0-9-]*\.(jpg|png)$/.test(f) && !/^(logo|selo)-/.test(f)).sort()
+      .map((f) => ({ src: `modelo:${f}`, nome: f.replace(/\.(jpg|png)$/, ""), enviada: false }));
+  } catch { /* sem a pasta */ }
+  return [...enviadas, ...modelo];
+}
+const dataCurta = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "?");
+
 /** GET: blocos (do banco ou padrão), configuração e fotos disponíveis.
- *  GET ?foto=<arquivo>: a foto, para a miniatura na tela. */
+ *  GET ?src=<modelo:… | foto:…>: a foto, para a miniatura na tela. */
 export async function GET(req: NextRequest) {
   const a = await acesso(false);
   if (a.resp) return a.resp;
-  const foto = req.nextUrl.searchParams.get("foto");
-  if (foto !== null) {
-    const img = RE_IMAGEM.test(`modelo:${foto}`) ? await lerImagem(`modelo:${foto}`) : null;
+  const src = req.nextUrl.searchParams.get("src");
+  if (src !== null) {
+    const img = RE_IMAGEM.test(src) ? await lerImagem(src) : null;
     if (!img) return NextResponse.json({ erro: "Foto não encontrada." }, { status: 404 });
     return new NextResponse(new Uint8Array(img.dados), { headers: { "Content-Type": img.formato === "png" ? "image/png" : "image/jpeg", "Cache-Control": "private, max-age=86400" } });
   }
@@ -57,11 +79,6 @@ export async function GET(req: NextRequest) {
   const { data: cfgRows, error } = await supabase.from("gp_propostas_config").select("chave, valor");
   const cfg = new Map(((cfgRows || []) as { chave: string; valor: any }[]).map((c) => [c.chave, c.valor]));
   const { blocos, padrao } = await lerBlocos(supabase);
-  let imagens: string[] = [];
-  try {
-    imagens = (await readdir(path.join(process.cwd(), "lib/propostas/modelo/imagens")))
-      .filter((f) => /^[a-z0-9][a-z0-9-]*\.(jpg|png)$/.test(f)).sort();
-  } catch { /* sem a pasta: sem fotos para escolher */ }
   return NextResponse.json({
     migracao: error ? MSG_MIGRACAO : null,
     podeEditar: podeEditarBiblioteca(profile.perfil),
@@ -72,7 +89,7 @@ export async function GET(req: NextRequest) {
       diretor: { ...DIRETOR_PADRAO, ...(cfg.get("diretor") || {}) },
       numeroInicial: cfg.get("numero_inicial") || {},
     },
-    imagens,
+    imagens: await listarFotos(),
   }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

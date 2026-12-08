@@ -213,3 +213,42 @@ test("Biblioteca: configuração (sigla, diretor, número inicial)", () => {
   assert.match(normalizarConfig({ sigla: "MG", diretor: { nome: "x" }, numeroInicial: { 2026: "0" } }).erro, /2026/);
   assert.match(normalizarConfig({ sigla: "MG", diretor: { nome: "x" }, numeroInicial: { abc: 1 } }).erro, /Ano/);
 });
+
+// ── Fotos enviadas para a biblioteca ─────────────────────────────────────
+const { RE_IMAGEM, caminhoFoto } = require(path.join(RAIZ, "lib/propostas/envio/biblioteca.ts"));
+const { conferirFoto } = require(path.join(RAIZ, "lib/propostas/envio/arquivos.ts"));
+const FOTO_ID = "0b6f1c2e-4a5d-4e6f-8a9b-0c1d2e3f4a5b";
+const JPG = fs.readFileSync(path.join(RAIZ, "lib/propostas/modelo/imagens/crawler-1.jpg"));
+
+test("Fotos: nome, caminho no storage e conferência do arquivo", () => {
+  assert.ok(RE_IMAGEM.test(`foto:${FOTO_ID}.jpg`));
+  assert.ok(RE_IMAGEM.test("modelo:crawler-1.jpg"));
+  for (const ruim of ["foto:../x.jpg", `foto:${FOTO_ID}.gif`, "foto:abc.jpg", "http://x/y.jpg", `foto:${FOTO_ID}.jpg/../a`]) assert.ok(!RE_IMAGEM.test(ruim), ruim);
+  assert.equal(caminhoFoto(`foto:${FOTO_ID}.jpg`), `propostas/biblioteca/${FOTO_ID}.jpg`);
+  assert.equal(caminhoFoto("modelo:crawler-1.jpg"), null);
+  assert.equal(conferirFoto(JPG, 4e6).formato, "jpg");
+  assert.match(conferirFoto(Buffer.from("GIF89a....................."), 4e6).erro, /JPEG ou PNG/);
+  assert.match(conferirFoto(JPG, 10).erro, /grande/);
+  assert.match(conferirFoto(Buffer.alloc(0), 4e6).erro, /vazio/);
+  const r = normalizarBloco({ secao: "anexos", conteudo: [{ t: "imagens", itens: [{ src: `foto:${FOTO_ID}.jpg`, legenda: "Nova" }] }] });
+  assert.ok(!("erro" in r), r.erro);
+});
+
+test("Fotos: a foto enviada entra no Word e no PDF (storage simulado)", async () => {
+  // Simula lib/processos/arquivos (storage) para o import tardio de lerImagem.
+  const alvo = path.join(RAIZ, "lib/processos/arquivos.ts");
+  const pedidos = [];
+  require.cache[alvo] = { id: alvo, filename: alvo, loaded: true, exports: { baixarArquivo: async (c) => { pedidos.push(c); return JPG; } } };
+  const bloco = { id: "b:foto", secao: "anexos", modulos: ["geral"], titulo: null, ordem: 99999, ativo: true,
+    conteudo: [{ t: "imagens", itens: [{ src: `foto:${FOTO_ID}.jpg`, legenda: "Foto enviada" }] }] };
+  const doc = exemplo([AGUA], { blocos: [...BLOCOS_PADRAO, bloco] });
+  const zip = await JSZip.loadAsync(await gerarDocxProposta(doc));
+  const xml = await zip.file("word/document.xml").async("string");
+  assert.ok(xml.includes("Foto enviada"));
+  assert.deepEqual(pedidos, [`propostas/biblioteca/${FOTO_ID}.jpg`]);
+  const tamanhos = await Promise.all(Object.values(zip.files).filter((f) => f.name.startsWith("word/media/")).map((f) => f.async("nodebuffer").then((b) => b.length)));
+  assert.ok(tamanhos.includes(JPG.length), "a foto foi embutida no Word");
+  const pdf = await gerarPdfEnvio(doc);
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  delete require.cache[alvo];
+});

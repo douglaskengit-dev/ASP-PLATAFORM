@@ -4,11 +4,12 @@
  *  textos que entram em cada seção, escolhidos pelos serviços da proposta,
  *  e a configuração (sigla, número inicial, diretor). Gerência e Admin
  *  editam; o Comercial só consulta. API: /api/propostas/biblioteca. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import TituloPagina from "@/app/components/TituloPagina";
 import { MODULOS, ROTULO_SECAO, SECOES_BLOCO, type Assinante, type Bloco, type Elemento, type SecaoBloco } from "@/lib/propostas/envio/tipos";
-import { ROTULO_ELEMENTO, TIPOS_ELEMENTO, rotuloBloco, type TipoElemento } from "@/lib/propostas/envio/biblioteca";
+import { ROTULO_ELEMENTO, TIPOS_ELEMENTO, rotuloBloco, type FotoTela, type TipoElemento } from "@/lib/propostas/envio/biblioteca";
+import { comprimirImagem } from "@/lib/pwa/imagem";
 
 interface Info {
   migracao: string | null;
@@ -16,8 +17,12 @@ interface Info {
   padrao: boolean;
   blocos: Bloco[];
   config: { sigla: string; diretor: Assinante; numeroInicial: Record<string, number> };
-  imagens: string[];
+  imagens: FotoTela[];
 }
+
+/** Fotos para escolher e o envio de foto nova (usados nos editores). */
+const FotosCtx = createContext<{ lista: FotoTela[]; enviar: (f: File) => Promise<string | null>; enviando: boolean }>({ lista: [], enviar: async () => null, enviando: false });
+const urlFoto = (src: string) => `/api/propostas/biblioteca?src=${encodeURIComponent(src)}`;
 
 const ANO = new Date().getFullYear();
 const col = { display: "flex", flexDirection: "column", gap: 4 } as const;
@@ -45,6 +50,7 @@ export default function BibliotecaPage() {
   const [rascunho, setRascunho] = useState<Bloco | null>(null);
   const [original, setOriginal] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [enviando, setEnviando] = useState(false);
 
   const carregar = useCallback(async () => {
     const r = await fetch("/api/propostas/biblioteca", { cache: "no-store" });
@@ -66,6 +72,25 @@ export default function BibliotecaPage() {
       if (!r.ok) { setErro(j.erro || "Falha na operação."); return null; }
       return j;
     } finally { setOcupado(false); }
+  }
+
+  /** Reduz a foto no navegador (1600 px, JPEG) e envia. Devolve o src. */
+  async function enviarFoto(arquivo: File): Promise<string | null> {
+    setEnviando(true); setErro(null);
+    try {
+      const f = await comprimirImagem(arquivo, 1600, 0.85);
+      const fd = new FormData(); fd.append("arquivo", f, f.name);
+      const r = await fetch("/api/propostas/biblioteca/fotos", { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setErro(`${arquivo.name}: ${j.erro || "falha ao enviar a foto."}`); return null; }
+      setInfo((x) => (x ? { ...x, imagens: [{ src: j.src, nome: "Enviada agora", enviada: true }, ...x.imagens] } : x));
+      return j.src as string;
+    } finally { setEnviando(false); }
+  }
+  async function apagarFoto(src: string) {
+    if (!confirm("Apagar esta foto? Ela sai da galeria; as propostas já enviadas não mudam.")) return;
+    const j = await chamar("DELETE", `/api/propostas/biblioteca/fotos?src=${encodeURIComponent(src)}`);
+    if (j) { setOk("Foto apagada."); setInfo((x) => (x ? { ...x, imagens: x.imagens.filter((i) => i.src !== src) } : x)); }
   }
 
   function abrir(b: Bloco) {
@@ -99,6 +124,7 @@ export default function BibliotecaPage() {
   const ed = info.podeEditar && !info.migracao;
 
   return (
+    <FotosCtx.Provider value={{ lista: info.imagens, enviar: enviarFoto, enviando }}>
     <div className="page-larga">
       <TituloPagina titulo="Biblioteca de textos da proposta" subtitulo="Textos que entram na proposta para o cliente (Word e PDF), escolhidos pelos serviços de cada proposta." />
       <p className="detalhe"><Link href="/propostas">← Propostas</Link></p>
@@ -106,6 +132,8 @@ export default function BibliotecaPage() {
       {!info.podeEditar && <p className="detalhe">Somente leitura: Gerência e Admin editam a biblioteca.</p>}
       {erro && <p className="erro-texto" role="alert">{erro}</p>}
       {ok && <p className="detalhe" role="status" style={{ color: "var(--sucesso)", fontWeight: 600 }}>{ok}</p>}
+
+      <Galeria fotos={info.imagens} ed={ed} enviar={enviarFoto} enviando={enviando} apagar={apagarFoto} />
 
       <Configuracao info={info} ed={ed} chamar={chamar} aoSalvar={async () => { setOk("Configuração salva."); await carregar(); }} ocupado={ocupado} />
 
@@ -129,7 +157,7 @@ export default function BibliotecaPage() {
         </p>
 
         {aberto === "novo" && rascunho && (
-          <Editor b={rascunho} set={setRascunho} imagens={info.imagens} ed={ed} ocupado={ocupado} salvar={salvar} fechar={fechar} />
+          <Editor b={rascunho} set={setRascunho} ed={ed} ocupado={ocupado} salvar={salvar} fechar={fechar} />
         )}
 
         {visiveis.map((b, i) => {
@@ -138,7 +166,7 @@ export default function BibliotecaPage() {
             <div key={b.id}>
               {novaSecao && <h3 style={{ fontSize: 14, margin: "12px 0 6px" }}>{ROTULO_SECAO[b.secao]}</h3>}
               {aberto === b.id && rascunho ? (
-                <Editor b={rascunho} set={setRascunho} imagens={info.imagens} ed={ed} ocupado={ocupado} salvar={salvar} fechar={fechar} apagar={apagar} />
+                <Editor b={rascunho} set={setRascunho} ed={ed} ocupado={ocupado} salvar={salvar} fechar={fechar} apagar={apagar} />
               ) : (
                 <button type="button" onClick={() => abrir(b)} style={{ all: "unset", cursor: "pointer", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "baseline", padding: "6px 8px", borderRadius: 6, border: "1px solid var(--borda)", width: "100%", boxSizing: "border-box", opacity: b.ativo ? 1 : 0.55 }}>
                   <span style={{ fontWeight: 600, flex: 1, minWidth: 200 }}>{rotuloBloco(b)}</span>
@@ -153,6 +181,53 @@ export default function BibliotecaPage() {
         {!visiveis.length && <p className="detalhe">Nenhum texto nesta seção.</p>}
       </div>
     </div>
+    </FotosCtx.Provider>
+  );
+}
+
+/** Galeria: fotos enviadas (com envio de várias e apagar) e as do modelo. */
+function Galeria({ fotos, ed, enviar, enviando, apagar }: { fotos: FotoTela[]; ed: boolean; enviar: (f: File) => Promise<string | null>; enviando: boolean; apagar: (src: string) => void }) {
+  const entrada = useRef<HTMLInputElement>(null);
+  const [verModelo, setVerModelo] = useState(false);
+  const enviadas = fotos.filter((f) => f.enviada);
+  const mostrar = verModelo ? fotos : enviadas;
+  async function escolher(lista: FileList | null) {
+    const arquivos = Array.from(lista || []);
+    if (entrada.current) entrada.current.value = "";
+    for (const f of arquivos) await enviar(f);
+  }
+  return (
+    <details className="card">
+      <summary style={{ cursor: "pointer", fontWeight: 700 }}>Fotos ({enviadas.length} enviada{enviadas.length === 1 ? "" : "s"})</summary>
+      <p className="detalhe" style={{ margin: "8px 0" }}>
+        Fotos para usar nos textos (equipamentos, anexos…). JPEG ou PNG; a foto é reduzida automaticamente antes do envio.
+        Para pôr uma foto num texto, abra o texto e use “+ Foto da galeria” ou “+ Enviar foto nova”.
+      </p>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+        {ed && (
+          <>
+            <input ref={entrada} type="file" accept="image/jpeg,image/png" multiple hidden onChange={(e) => escolher(e.target.files)} />
+            <button type="button" className="btn" disabled={enviando} onClick={() => entrada.current?.click()}>{enviando ? "Enviando…" : "Enviar fotos"}</button>
+          </>
+        )}
+        <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13 }}>
+          <input type="checkbox" checked={verModelo} onChange={(e) => setVerModelo(e.target.checked)} /> Mostrar também as fotos que vêm com o sistema
+        </label>
+      </div>
+      {!mostrar.length && <p className="detalhe">Nenhuma foto enviada ainda.</p>}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+        {mostrar.map((f) => (
+          <figure key={f.src} style={{ margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={urlFoto(f.src)} alt={f.nome} loading="lazy" style={{ width: "100%", aspectRatio: "3 / 2", objectFit: "cover", borderRadius: 4, background: "var(--bg-hover)" }} />
+            <figcaption className="detalhe" style={{ fontSize: 12, display: "flex", gap: 4, alignItems: "center" }}>
+              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nome}</span>
+              {ed && f.enviada && <button type="button" className="btn-sec" title="Apagar foto" onClick={() => apagar(f.src)}>✕</button>}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -203,8 +278,8 @@ function Configuracao({ info, ed, chamar, aoSalvar, ocupado }: { info: Info; ed:
   );
 }
 
-function Editor({ b, set, imagens, ed, ocupado, salvar, fechar, apagar }: {
-  b: Bloco; set: (b: Bloco) => void; imagens: string[]; ed: boolean; ocupado: boolean;
+function Editor({ b, set, ed, ocupado, salvar, fechar, apagar }: {
+  b: Bloco; set: (b: Bloco) => void; ed: boolean; ocupado: boolean;
   salvar: () => void; fechar: () => void; apagar?: () => void;
 }) {
   const [tipoNovo, setTipoNovo] = useState<TipoElemento>("p");
@@ -258,7 +333,7 @@ function Editor({ b, set, imagens, ed, ocupado, salvar, fechar, apagar }: {
             <button type="button" className="btn-sec" title="Descer" onClick={() => mover(i, 1)} disabled={i === b.conteudo.length - 1}>↓</button>
             <button type="button" className="btn-sec" title="Remover" onClick={() => mudar({ conteudo: b.conteudo.filter((_, j) => j !== i) })}>✕</button>
           </div>
-          <EditorElemento e={e} set={(x) => mudarEl(i, x)} imagens={imagens} />
+          <EditorElemento e={e} set={(x) => mudarEl(i, x)} />
         </div>
       ))}
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -297,7 +372,9 @@ function Linhas({ linhas, colunas, set, rotulos }: { linhas: string[][]; colunas
   );
 }
 
-function EditorElemento({ e, set, imagens }: { e: Elemento; set: (e: Elemento) => void; imagens: string[] }) {
+function EditorElemento({ e, set }: { e: Elemento; set: (e: Elemento) => void }) {
+  const fotos = useContext(FotosCtx);
+  const novaFoto = useRef<HTMLInputElement>(null);
   switch (e.t) {
     case "p":
       return <textarea value={e.texto} rows={Math.min(10, Math.max(3, Math.ceil(e.texto.length / 110)))} maxLength={4000} style={{ width: "100%" }} onChange={(x) => set({ ...e, texto: x.target.value })} />;
@@ -343,14 +420,17 @@ function EditorElemento({ e, set, imagens }: { e: Elemento; set: (e: Elemento) =
         <div style={col}>
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {e.itens.map((im, i) => {
-              const nome = im.src.replace(/^modelo:/, "");
+              const conhecida = fotos.lista.some((f) => f.src === im.src);
               return (
                 <div key={i} style={{ display: "flex", flexDirection: "column", gap: 4, width: 200 }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/propostas/biblioteca?foto=${encodeURIComponent(nome)}`} alt={im.legenda || nome} style={{ width: 200, height: 130, objectFit: "cover", borderRadius: 4, background: "var(--bg-hover)" }} />
-                  <select value={nome} onChange={(x) => set({ ...e, itens: e.itens.map((y, j) => (j === i ? { ...y, src: `modelo:${x.target.value}` } : y)) })}>
-                    {!imagens.includes(nome) && <option value={nome}>{nome}</option>}
-                    {imagens.map((f) => <option key={f} value={f}>{f}</option>)}
+                  <img src={urlFoto(im.src)} alt={im.legenda || "foto"} style={{ width: 200, height: 130, objectFit: "cover", borderRadius: 4, background: "var(--bg-hover)" }} />
+                  <select value={im.src} onChange={(x) => set({ ...e, itens: e.itens.map((y, j) => (j === i ? { ...y, src: x.target.value } : y)) })}>
+                    {!conhecida && <option value={im.src}>(foto indisponível)</option>}
+                    {fotos.lista.some((f) => f.enviada) && (
+                      <optgroup label="Enviadas">{fotos.lista.filter((f) => f.enviada).map((f) => <option key={f.src} value={f.src}>{f.nome}</option>)}</optgroup>
+                    )}
+                    <optgroup label="Do sistema">{fotos.lista.filter((f) => !f.enviada).map((f) => <option key={f.src} value={f.src}>{f.nome}</option>)}</optgroup>
                   </select>
                   <input value={im.legenda || ""} placeholder="Legenda (opcional)" maxLength={200} onChange={(x) => set({ ...e, itens: e.itens.map((y, j) => (j === i ? { ...y, legenda: x.target.value } : y)) })} />
                   <button type="button" className="btn-sec" onClick={() => set({ ...e, itens: e.itens.filter((_, j) => j !== i) })}>Tirar foto</button>
@@ -358,8 +438,20 @@ function EditorElemento({ e, set, imagens }: { e: Elemento; set: (e: Elemento) =
               );
             })}
           </div>
-          {e.itens.length < 3 && imagens.length > 0 && (
-            <button type="button" className="btn-sec" style={{ alignSelf: "flex-start" }} onClick={() => set({ ...e, itens: [...e.itens, { src: `modelo:${imagens[0]}` }] })}>+ Foto</button>
+          {e.itens.length < 3 && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {fotos.lista.length > 0 && (
+                <button type="button" className="btn-sec" onClick={() => set({ ...e, itens: [...e.itens, { src: fotos.lista[0].src }] })}>+ Foto da galeria</button>
+              )}
+              <input ref={novaFoto} type="file" accept="image/jpeg,image/png" hidden onChange={async (x) => {
+                const arq = x.target.files?.[0];
+                if (novaFoto.current) novaFoto.current.value = "";
+                if (!arq) return;
+                const src = await fotos.enviar(arq);
+                if (src) set({ ...e, itens: [...e.itens, { src }] });
+              }} />
+              <button type="button" className="btn-sec" disabled={fotos.enviando} onClick={() => novaFoto.current?.click()}>{fotos.enviando ? "Enviando…" : "+ Enviar foto nova"}</button>
+            </div>
           )}
           <input value={e.legenda || ""} placeholder="Legenda embaixo das fotos (opcional)" maxLength={300} onChange={(x) => set({ ...e, legenda: x.target.value })} />
         </div>
