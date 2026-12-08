@@ -115,9 +115,9 @@ test("fretes do Comercial: pendentes até informar; entram na mobilização; aé
   const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
   const mobDe = (r) => r.itens.find((i) => i.id === "mobilizacao");
   const sem = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25 });
-  assert.deepEqual(sem.fretesPendentes, ["Frete de caminhão", "Caminhão munck", "Frete aéreo"]);
+  assert.deepEqual(sem.fretesPendentes, ["Frete de caminhão", "Caminhão munck", "Empilhadeira", "Frete aéreo"]);
   assert.ok(mobDe(sem).custos.some((c) => c.descricao.startsWith("Aéreo ida e volta, estimativa")));
-  const fretes = { caminhao: 3000, munck: 0, aereo: 5000 };
+  const fretes = { caminhao: 3000, munck: 0, empilhadeira: 0, aereo: 5000 };
   const com = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes } } });
   assert.deepEqual(com.fretesPendentes, []);
   const mob = mobDe(com);
@@ -182,6 +182,21 @@ test("engenheiro sênior em viagem tem diária própria (sem ela, a do engenheir
   assert.equal(linhaSr(antigo).unitario, P.diaria_mob_engenheiro);
 });
 
+test("mobilização reproduz a coluna MOB./DESMOB. da planilha 55MG26", () => {
+  // Planilha: 4 pessoas, 2 dias, aérea. Equipe: diárias 1.600/1.000/600/350, aéreo 8.000,
+  // translado 500 × 2, veículo 500 × 2, hotel 300 × 4 × 2, comunicação 30 × 4 × 2,
+  // refeições 180 × 4 × 2 = 21.180. Equipamentos: carreta 40.000 + munck 2.000 + empilhadeira 1.800.
+  const par = { ...P, diaria_mob_engenheiro_senior: 1600, diaria_mob_engenheiro: 1000, diaria_mob_tecnico: 600, diaria_mob_auxiliar: 350,
+    custo_translado: 500, custo_veiculo: 500, custo_hotel: 300, custo_comunicacao: 30, custo_refeicao: 180,
+    equipe_limpeza_eng_senior: 1, equipe_limpeza_engenheiro: 1, equipe_limpeza_tecnico: 1, equipe_limpeza_auxiliar: 1, mob_dias_aereo: 2 };
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["limpeza"], equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
+  const fretes = { caminhao: 40000, munck: 2000, empilhadeira: 1800, aereo: 8000 };
+  const mob = (n) => calcularProposta({ parametros: par, questionarios: q, distanciaKm: 1900, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, mobilizacoes: n } } } })
+    .itens.find((i) => i.id === "mobilizacao");
+  perto(mob(1).custo, 21180 + 43800);
+  perto(mob(2).custo, 2 * 21180 + 43800); // planilha: 21.180 (visual) + 64.980 (limpeza)
+});
+
 test("integração: dias do questionário entram uma vez, dentro da mobilização", () => {
   const resp = { seg_integracao: "sim", seg_integracao__detalhe: "2", faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] };
   const r = proposta([{ id: "q", tipo: "costado", respostas: resp }]);
@@ -191,10 +206,10 @@ test("integração: dias do questionário entram uma vez, dentro da mobilizaçã
   assert.equal(mob.dias, mob.viagem.dias + 2);
   assert.equal(mob.titulo, "Mobilização, desmobilização e integração");
   assert.ok(mob.custos.some((c) => c.descricao.startsWith("Integração: Hotel")));
-  // Duas mobilizações: a integração (custo da equipe) se repete.
+  // Duas mobilizações: a integração entra uma vez (como na planilha).
   const custoInt = (it) => it.custos.filter((c) => c.descricao.startsWith("Integração")).reduce((s, c) => s + c.total, 0);
   const r2 = proposta([{ id: "q", tipo: "costado", respostas: resp }], { ajustes: { mobilizacao: { fretes: { mobilizacoes: 2 } } } });
-  perto(custoInt(r2.itens.find((i) => i.id === "mobilizacao")), 2 * custoInt(mob));
+  perto(custoInt(r2.itens.find((i) => i.id === "mobilizacao")), custoInt(mob));
   // bomba de alta pressão só uma vez, mesmo com dois tanques
   assert.equal(r.itens.flatMap((i) => i.custos).filter((c) => c.descricao.startsWith("Bomba")).length, 1);
 });
