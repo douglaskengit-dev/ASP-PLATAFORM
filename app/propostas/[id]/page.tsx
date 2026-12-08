@@ -11,7 +11,7 @@ import { formatarMoeda } from "@/lib/extenso";
 import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
-  calcularProposta, FRETES, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
+  calcularProposta, FRETES, FUNCOES, LIMITE_MOBILIZACOES, mobilizacoesDe, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
   type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
@@ -117,12 +117,12 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   };
 
   /** Frete da proposta (fica no ajuste da mobilização; null = não informado). */
-  const mudarFrete = (k: ChaveFrete | "umaMobilizacao", n: number | boolean | null) => {
+  const mudarFrete = (k: ChaveFrete | "mobilizacoes", n: number | null) => {
     setAjustes((a) => {
       const mob: AjusteItem = { ...(a.mobilizacao || {}) };
       const f: Fretes = { ...(mob.fretes || {}) };
-      if (k === "umaMobilizacao") { if (n === true) f.umaMobilizacao = true; else delete f.umaMobilizacao; }
-      else if (typeof n === "number") f[k] = n; else delete f[k];
+      if (k === "mobilizacoes") { if (n != null && n > 1) f.mobilizacoes = n; else delete f.mobilizacoes; }
+      else if (n != null) f[k] = n; else delete f[k];
       if (Object.keys(f).length) mob.fretes = f; else delete mob.fretes;
       const out = { ...a };
       if (Object.keys(mob).length) out.mobilizacao = mob; else delete out.mobilizacao;
@@ -280,10 +280,11 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       {/* Fretes: variam a cada proposta; obrigatórios para aprovar e enviar */}
       {res.itens.some((i) => i.id === "mobilizacao") && (
         <div className="card" style={{ borderLeft: res.fretesPendentes.length ? "4px solid var(--pendente)" : undefined }}>
-          <h2 style={{ fontSize: 15, margin: "0 0 4px" }}>Fretes desta proposta</h2>
+          <h2 style={{ fontSize: 15, margin: "0 0 4px" }}>Mobilização e fretes desta proposta</h2>
           <p className="detalhe" style={{ margin: "0 0 10px" }}>
-            Valor de <strong>uma viagem</strong> em R$, obrigatório: use 0 quando não houver. O sistema cobra na mobilização e na desmobilização (× 2),
-            ou uma vez só se marcar <em>Só uma mobilização</em>. Entram no custo da Mobilização, com impostos e margem.
+            Fretes: valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da Mobilização, com impostos e margem.
+            Com mais de uma mobilização, os custos da equipe (dias de viagem, transporte da equipe e o frete aéreo, estadia e alimentação) entram
+            uma vez por mobilização; o frete de caminhão e o munck, uma vez só.
             {res.fretesPendentes.length > 0 && <> Sem os três preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
           </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
@@ -292,10 +293,12 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
                 valor={valorFrete(ajustes.mobilizacao?.fretes, f.chave)} onMudar={(n) => mudarFrete(f.chave, n)} />
             ))}
           </div>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
-            <input type="checkbox" disabled={!editavel} checked={!!ajustes.mobilizacao?.fretes?.umaMobilizacao}
-              onChange={(e) => mudarFrete("umaMobilizacao", e.target.checked)} />
-            Só uma mobilização <span className="detalhe">(fretes cobrados uma vez, ex.: o equipamento fica no cliente)</span>
+          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
+            <span className="detalhe">Nº de mobilizações</span>
+            <select disabled={!editavel} value={mobilizacoesDe(ajustes.mobilizacao?.fretes)} onChange={(e) => mudarFrete("mobilizacoes", Number(e.target.value))}>
+              {Array.from({ length: LIMITE_MOBILIZACOES }, (_, k) => k + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <span className="detalhe">(ex.: 2 = visual e batimetria numa ida, limpeza em outra)</span>
           </label>
         </div>
       )}

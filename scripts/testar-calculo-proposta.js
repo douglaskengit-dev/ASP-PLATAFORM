@@ -122,12 +122,19 @@ test("fretes do Comercial: pendentes até informar; entram na mobilização; aé
   assert.deepEqual(com.fretesPendentes, []);
   const mob = mobDe(com);
   assert.ok(!mob.custos.some((c) => c.descricao.includes("estimativa")));
-  // Valor de uma viagem: mobilização + desmobilização = × 2.
-  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 10000);
-  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 6000);
-  const uma = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, umaMobilizacao: true } } } });
-  assert.equal(mobDe(uma).custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
-  assert.equal(mobDe(uma).custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
+  // Uma mobilização: valores ida e volta, uma vez.
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
+  assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
+  // Duas mobilizações: equipe (dias de viagem, transporte, estadia, frete aéreo) × 2; caminhão e munck uma vez.
+  const dois = mobDe(calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, munck: 800, mobilizacoes: 2 } } } }));
+  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 10000);
+  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
+  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Caminhão munck")).total, 800);
+  const soma = (it, g) => it.custos.filter((c) => c.grupo === g).reduce((s, c) => s + c.total, 0);
+  perto(soma(dois, "equipe"), 2 * soma(mob, "equipe"));
+  perto(soma(dois, "estadia"), 2 * soma(mob, "estadia"));
+  perto(soma(dois, "transporte") - 3000, 2 * (soma(mob, "transporte") - 3000));
+  assert.ok("erro" in validarAjustes({ mobilizacao: { fretes: { mobilizacoes: 0 } } }, new Set(["mobilizacao"])));
   assert.ok(!mob.custos.some((c) => c.descricao === "Caminhão munck"), "munck 0 não vira linha");
   assert.equal(mob.ajustado, false, "frete não conta como ajuste");
   // Ajuste válido sem justificativa; negativo é recusado; só na mobilização.
