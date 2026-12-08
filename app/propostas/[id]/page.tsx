@@ -14,7 +14,7 @@ import {
   calcularProposta, FRETES, FUNCOES, LIMITE_MOBILIZACOES, mobilizacoesDe, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
   type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
-import { ajusteMudaCalculo, validarAjustes } from "@/lib/propostas/ajustes";
+import { ajusteMudaCalculo, LIMITES_SEDIMENTO, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
 import DocumentoCliente from "./DocumentoCliente";
 import { ROTULO_SITUACAO_PROPOSTA, type SituacaoProposta } from "@/lib/propostas/situacao";
@@ -481,15 +481,16 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                       </div>
                     ))}
                   </div>
+                  {i.sedimento && <AjusteSedimento i={i} aj={aj} onMudar={onMudar} />}
                   <Extras extras={aj.extras || []} onMudar={(extras) => onMudar({ extras: extras.length ? extras : undefined })} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
-                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, equipe, margem e custos extras)" : ""}</span>
+                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, equipe, margem, sedimento e custos extras)" : ""}</span>
                     <input id={`just-${i.id}`} value={aj.justificativa || ""} maxLength={500} aria-invalid={precisaJust || undefined}
-                      placeholder="Ex.: cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
+                      placeholder="Ex.: altura medida na batimetria; cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
                   </label>
                   {Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
-                      onClick={() => onMudar({ dias: null, margem: null, equipe: null, extras: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
+                      onClick={() => onMudar({ dias: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
                       Voltar ao calculado
                     </button>
                   )}
@@ -500,6 +501,43 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
         </tr>
       )}
     </>
+  );
+}
+
+/** Dados do cálculo de sedimentos do item (área, altura, vazão): vazio =
+ *  o que veio do questionário e da tabela de preços. */
+function AjusteSedimento({ i, aj, onMudar }: { i: ItemCalculado; aj: AjusteItem; onMudar: (patch: Partial<AjusteItem>) => void }) {
+  const s = i.sedimento!;
+  const num = (v: string) => { const n = lerNumeroDecimal(v); return n == null || Number.isNaN(n) ? null : n; };
+  const mudar = (k: "area" | "alturaCm" | "vazao", v: number | null) => {
+    const novo = { ...(aj.sedimento || {}) };
+    if (v == null) delete novo[k]; else novo[k] = v;
+    onMudar({ sedimento: Object.keys(novo).length ? novo : undefined });
+  };
+  const f = (n: number | null, casas = 2) => (n == null ? "em branco" : n.toLocaleString("pt-BR", { maximumFractionDigits: casas }));
+  const campos: { k: "area" | "alturaCm" | "vazao"; padrao: string }[] = [
+    { k: "area", padrao: s.areaQuestionario == null ? "em branco" : f(s.areaQuestionario) },
+    { k: "alturaCm", padrao: s.alturaQuestionario == null ? "em branco" : f(s.alturaQuestionario) },
+    { k: "vazao", padrao: f(s.vazaoPadrao) },
+  ];
+  return (
+    <fieldset style={{ border: "1px solid var(--borda)", borderRadius: 8, padding: "8px 12px", margin: "10px 0 0" }}>
+      <legend className="detalhe" style={{ fontWeight: 600, padding: "0 4px" }}>Cálculo de sedimentos</legend>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+        {campos.map(({ k, padrao }) => (
+          <label key={k} style={{ display: "flex", flexDirection: "column", gap: 2, width: 150 }}>
+            <span className="detalhe">{LIMITES_SEDIMENTO[k].rotulo}</span>
+            <input key={`${k}${aj.sedimento?.[k] ?? ""}`} defaultValue={campo(aj.sedimento?.[k])} placeholder={padrao} inputMode="decimal"
+              onBlur={(e) => mudar(k, num(e.target.value))} />
+          </label>
+        ))}
+      </div>
+      <p className="detalhe" style={{ margin: "6px 0 0" }}>
+        Volume: <strong>{f(s.volume)} m³</strong> ({f(s.area)} m² × {f(s.alturaCm)} cm) · {f(s.vazao)} m³/h × {f(s.horas)} h/dia ·
+        bombeamento: <strong>{s.diasBombeamento} dia(s)</strong> com a folga de segurança.
+        Em branco vale o questionário (área e altura) e a tabela de preços (vazão). Use a altura medida na batimetria e só a área que a ASP vai limpar.
+      </p>
+    </fieldset>
   );
 }
 

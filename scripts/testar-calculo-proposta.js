@@ -146,6 +146,32 @@ test("fretes do Comercial: pendentes até informar; entram na mobilização; aé
   assert.equal(validarAjustes({ [outro]: { fretes } }, ids).ajustes[outro], undefined);
 });
 
+test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)", () => {
+  // Questionário: 12 células de 20 × 50 m, 10 cm (o cliente). Planilha: só 996,8 m²
+  // (20 × 49,84), 25,49 cm medidos, bomba de 1,2 m³/h, 6 h/dia.
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["limpeza"], descarte: "separacao",
+    equipamentos: [{ tag: "TR-5902", celulas: "12", comprimento: "50", largura: "20", sedimentos: "10" }] } }];
+  const semAjuste = servicos(proposta(q))[0];
+  assert.equal(semAjuste.sedimento.volume, 1200);
+  const id = semAjuste.id;
+  const aj = { [id]: { sedimento: { area: 996.8, alturaCm: 25.49, vazao: 1.2 }, justificativa: "batimetria" } };
+  const it = servicos(proposta(q, { ajustes: aj }))[0];
+  perto(it.sedimento.volume, 254.08);
+  assert.equal(it.sedimento.vazao, 1.2);
+  // Planilha: 35,29 d × 1,15 = 40,58 d (sem arredondar) + 2 de montagem = 42,58; o sistema arredonda para cima: 41 + 2.
+  assert.equal(it.sedimento.diasBombeamento, 41);
+  assert.equal(it.dias, 43);
+  assert.equal(it.custos.find((c) => c.descricao.startsWith("Cage bag")).qtd, 509); // planilha: 508,17
+  assert.ok(it.ajustado);
+  assert.ok(it.memoria.some((m) => m.includes("informada pelo Comercial")));
+  // Validação: exige justificativa; só em itens de limpeza; limites.
+  const ids = new Set([id, "mobilizacao"]);
+  assert.ok("erro" in validarAjustes({ [id]: { sedimento: { alturaCm: 25 } } }, ids));
+  assert.deepEqual(validarAjustes(aj, ids).ajustes[id].sedimento, { area: 996.8, alturaCm: 25.49, vazao: 1.2 });
+  assert.ok("erro" in validarAjustes({ [id]: { sedimento: { vazao: 0 }, justificativa: "x" } }, ids));
+  assert.equal(validarAjustes({ mobilizacao: { sedimento: { area: 1 }, justificativa: "x" } }, ids).ajustes.mobilizacao.sedimento, undefined);
+});
+
 test("integração: dias do questionário entram uma vez", () => {
   const resp = { seg_integracao: "sim", seg_integracao__detalhe: "2", faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] };
   const r = proposta([{ id: "q", tipo: "costado", respostas: resp }]);

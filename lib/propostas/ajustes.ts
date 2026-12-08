@@ -1,6 +1,6 @@
 /** Validação do que o Comercial envia ao salvar a proposta (ajustes por item,
  * distância, margem). Pura: usada na API e na tela. */
-import { FRETES, FUNCOES, LIMITE_MOBILIZACOES, type AjusteItem, type Ajustes, type Equipe, type Fretes } from "./calculo";
+import { FRETES, FUNCOES, LIMITE_MOBILIZACOES, type AjusteItem, type Ajustes, type Equipe, type Fretes, type SedimentoAjuste } from "./calculo";
 
 export const LIMITE_DIAS = 365;
 export const LIMITE_EXTRAS = 20;
@@ -14,7 +14,15 @@ const numOuNull = (v: unknown): number | null | undefined => {
 
 /** Um ajuste muda o cálculo (e por isso exige justificativa)? */
 export const ajusteMudaCalculo = (a: AjusteItem) =>
-  a.dias != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0);
+  a.dias != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
+  || (!!a.sedimento && Object.keys(a.sedimento).length > 0);
+
+/** Limites dos dados de sedimento informados pelo Comercial. */
+export const LIMITES_SEDIMENTO: Record<keyof SedimentoAjuste, { rotulo: string; min: number; max: number }> = {
+  area: { rotulo: "Área a limpar (m²)", min: 0.01, max: 1e6 },
+  alturaCm: { rotulo: "Altura do sedimento (cm)", min: 0, max: 2000 },
+  vazao: { rotulo: "Vazão da bomba (m³/h)", min: 0.01, max: 500 },
+};
 
 export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajustes: Ajustes } | { erro: string } {
   if (bruto == null) return { ajustes: {} };
@@ -58,6 +66,17 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
       }
       if (ex.length) r.extras = ex;
     }
+    // Sedimento (itens de limpeza): área, altura e vazão informadas.
+    if (a.sedimento && typeof a.sedimento === "object" && !Array.isArray(a.sedimento) && /:limpeza:/.test(id)) {
+      const s: SedimentoAjuste = {};
+      for (const [k, lim] of Object.entries(LIMITES_SEDIMENTO) as [keyof SedimentoAjuste, (typeof LIMITES_SEDIMENTO)[keyof SedimentoAjuste]][]) {
+        const n = (a.sedimento as Record<string, unknown>)[k];
+        if (n == null) continue;
+        if (typeof n !== "number" || !Number.isFinite(n) || n < lim.min || n > lim.max) return { erro: `${lim.rotulo}: valor fora do limite.` };
+        s[k] = Math.round(n * 10000) / 10000;
+      }
+      if (Object.keys(s).length) r.sedimento = s;
+    }
     // Fretes: só na mobilização (R$ total; 0 = não há).
     if (id === "mobilizacao" && a.fretes && typeof a.fretes === "object" && !Array.isArray(a.fretes)) {
       const f: Fretes = {};
@@ -81,7 +100,7 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
     }
     const just = typeof a.justificativa === "string" ? a.justificativa.trim().slice(0, 500) : "";
     if (just) r.justificativa = just;
-    if (ajusteMudaCalculo(r) && !r.justificativa) return { erro: "Informe a justificativa dos ajustes de dias, equipe, margem ou custos extras." };
+    if (ajusteMudaCalculo(r) && !r.justificativa) return { erro: "Informe a justificativa dos ajustes de dias, equipe, margem, sedimento ou custos extras." };
     if (Object.keys(r).length) out[id] = r;
   }
   return { ajustes: out };

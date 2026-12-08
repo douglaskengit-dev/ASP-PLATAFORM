@@ -73,6 +73,12 @@ Dias          = ⌈ (volume ÷ rendimento) × 1,15 ⌉ + dias de montagem
 Padrões das planilhas: vazão **1,5 m³/h** (1,2 a 2), **6 h/dia** (ou o horário
 respondido no questionário), montagem **2 dias** (torre) / **4 dias** (tanque).
 
+**Dados informados pelo Comercial** (por item de limpeza, com justificativa): área a limpar (m²),
+altura do sedimento (cm) e vazão da bomba (m³/h). Em branco valem o questionário e a tabela de preços.
+Uso típico: a altura medida na batimetria e só a área das células que a ASP limpa (planilha 55MG26:
+20 × 49,84 m = 996,8 m², 25,49 cm, 1,2 m³/h → 254,08 m³, 41 + 2 dias). O documento do cliente informa
+o volume considerado em cada limpeza.
+
 ### 4.3 Descarte com separação (geobag), se escolhido no questionário
 ```
 Cage bags  = ⌈ volume ÷ 0,5 ⌉           (bag de 0,7 m³, útil 0,5)

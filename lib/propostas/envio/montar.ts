@@ -297,6 +297,13 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     });
   }
   const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização, integração e execução dos serviços;`];
+  // Limpeza: o preço sai do volume de sedimentos considerado.
+  for (const i of [...principais, ...opcionais]) {
+    const s = i.sedimento;
+    if (!s || s.volume <= 0) continue;
+    const n = (x: number, c = 2) => x.toLocaleString("pt-BR", { maximumFractionDigits: c });
+    obs.push(`${descricaoItem(i)}: considerado o volume de ${n(s.volume)} m³ de sedimentos (área de ${n(s.area ?? 0)} m² × altura média de ${n(s.alturaCm ?? 0)} cm); volume diferente na execução poderá alterar prazo e preço;`);
+  }
   for (const l of limpo(d.observacoes).split(/\n+/)) if (l.trim()) obs.push(l.trim());
   precos.push(...juntarListas([{ t: "lista", itens: obs }, ...els("precos")]));
   add("PREÇOS", precos);
