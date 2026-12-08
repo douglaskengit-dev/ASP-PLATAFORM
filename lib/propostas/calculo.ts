@@ -153,7 +153,7 @@ const DIARIA: Record<Funcao, string> = {
   auxiliar: "diaria_auxiliar", tecnico_vdt: "diaria_tecnico_vdt",
 };
 const DIARIA_MOB: Record<Funcao, string> = {
-  eng_senior: "diaria_mob_engenheiro", engenheiro: "diaria_mob_engenheiro", tecnico: "diaria_mob_tecnico",
+  eng_senior: "diaria_mob_engenheiro_senior", engenheiro: "diaria_mob_engenheiro", tecnico: "diaria_mob_tecnico",
   auxiliar: "diaria_mob_auxiliar", tecnico_vdt: "diaria_mob_tecnico",
 };
 
@@ -458,7 +458,9 @@ function linha(grupo: GrupoCusto, descricao: string, qtd: number, unidade: strin
 
 function custosEquipe(p: Parametros, e: Equipe, dias: number, mob = false): LinhaCusto[] {
   return FUNCOES.filter((f) => e[f] > 0).map((f) =>
-    linha("equipe", `${ROTULO_FUNCAO[f]}${mob ? " (dia de viagem)" : ""} × ${e[f]}`, e[f] * dias, "dia", p[(mob ? DIARIA_MOB : DIARIA)[f]] ?? 0));
+    linha("equipe", `${ROTULO_FUNCAO[f]}${mob ? " (dia de viagem)" : ""} × ${e[f]}`, e[f] * dias, "dia",
+      // Proposta calculada antes da diária de viagem do sênior: usa a do engenheiro.
+      p[(mob ? DIARIA_MOB : DIARIA)[f]] ?? (mob && f === "eng_senior" ? p.diaria_mob_engenheiro : undefined) ?? 0));
 }
 const veiculos = (n: number) => Math.max(1, Math.ceil(n / 4));
 
