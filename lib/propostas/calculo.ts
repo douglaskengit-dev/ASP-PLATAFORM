@@ -71,6 +71,8 @@ export interface AjusteItem {
   justificativa?: string;
   /** Só na mobilização. */
   fretes?: Fretes;
+  /** Só na mobilização: dias de integração de segurança (null = do questionário). */
+  diasIntegracao?: number | null;
   /** Só em itens de limpeza de sedimentos. */
   sedimento?: SedimentoAjuste;
 }
@@ -119,6 +121,9 @@ export interface ItemCalculado {
   nota?: string;
   /** Itens de limpeza de sedimentos. */
   sedimento?: SedimentoCalculado;
+  /** Mobilização: dias de viagem e de integração (o item soma os dois). */
+  viagem?: { diasCalculados: number; dias: number };
+  integracao?: { diasCalculados: number; dias: number; estimada: boolean };
 }
 
 export interface Totais {
@@ -598,11 +603,15 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     };
   });
 
-  // 5. Mobilização (uma vez).
+  // 5. Mobilização, desmobilização e integração de segurança (um item só).
   const mobItens: ItemCalculado[] = [];
   if (ativos.length) {
     const a = aj.mobilizacao || {};
-    const { dias: dAj, extras } = aplicarAjuste(a);
+    // Propostas salvas antes da integração entrar na mobilização: o ajuste
+    // antigo (item "integracao") ainda vale até a proposta ser salva de novo.
+    const legado = aj.integracao || {};
+    const { dias: dAj } = aplicarAjuste(a);
+    const extras = [...aplicarAjuste(a).extras, ...aplicarAjuste(legado).extras];
     const dias = diasMob;
     // Custos da equipe (repetem a cada mobilização).
     const custos: LinhaCusto[] = [...custosEquipe(p, equipeViagem, dias, true)];
@@ -624,6 +633,21 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custos.push(linha("transporte", `Frete aéreo: passagens da equipe, ida e volta (${nViagem} pessoa(s))`, 1, "viagem", vAereo));
       if (!fx.aereo) avisosMob.push("Frete aéreo informado, mas a distância indica viagem rodoviária (o veículo continua no custo): confira.");
     }
+
+    // Integração de segurança: o maior prazo pedido entre os questionários;
+    // a equipe que viaja fica em campo (diárias, estadia, veículo).
+    let dInt = 0, intEstimada = false;
+    for (const q of ent.questionarios) {
+      if (q.respostas?.seg_integracao !== "sim") continue;
+      const n = num(q.respostas.seg_integracao__detalhe) ?? num(String(q.respostas.seg_integracao__detalhe || "").replace(/[^\d,.]/g, ""));
+      if (n == null || n <= 0) { intEstimada = true; dInt = Math.max(dInt, 1); } else dInt = Math.max(dInt, Math.ceil(n));
+    }
+    const diAjNovo = a.diasIntegracao != null && Number.isFinite(a.diasIntegracao) ? Math.max(0, a.diasIntegracao) : null;
+    const diAj = diAjNovo ?? aplicarAjuste(legado).dias;
+    const diasI = diAj ?? dInt;
+    for (const c of custosCampo(p, equipeViagem, diasI)) custos.push({ ...c, descricao: `Integração: ${c.descricao}` });
+    if (intEstimada) avisosMob.push("Duração da integração não informada: considerado 1 dia.");
+
     // Mais de uma mobilização: a equipe viaja de novo (a quantidade multiplica).
     if (nMob > 1) for (let k = 0; k < custos.length; k++) {
       const c = custos[k];
@@ -637,48 +661,28 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
     const { custo, preco } = precificar(p, custos, margemPct);
     const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`,
+      dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe os dias se for preciso)",
       nMob > 1
-        ? `${nMob} mobilizações: custos da equipe (dias de viagem, transporte e estadia) × ${nMob}; frete de caminhão e munck uma vez`
+        ? `${nMob} mobilizações: custos da equipe (dias de viagem, integração, transporte e estadia) × ${nMob}; frete de caminhão e munck uma vez`
         : "Uma mobilização: todos os custos uma vez"];
-    if (dAj != null && dAj !== fx.dias) memoria.push(`Ajustado pelo Comercial para ${fmt(dAj)} dia(s)${a.justificativa ? `: ${a.justificativa}` : ""}`);
+    const just = a.justificativa || legado.justificativa;
+    if (dAj != null && dAj !== fx.dias) memoria.push(`Viagem ajustada pelo Comercial para ${fmt(dAj)} dia(s)${just ? `: ${just}` : ""}`);
+    if (diAj != null && diAj !== dInt) memoria.push(`Integração ajustada pelo Comercial para ${fmt(diAj)} dia(s)${just ? `: ${just}` : ""}`);
     mobItens.push({
-      id: "mobilizacao", tipo: "mobilizacao", titulo: "Mobilização e desmobilização", diasCalculados: fx.dias, dias, memoria,
-      avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado, opcional: false, paralelo: false,
+      id: "mobilizacao", tipo: "mobilizacao", titulo: diasI > 0 ? "Mobilização, desmobilização e integração" : "Mobilização e desmobilização",
+      diasCalculados: fx.dias + dInt, dias: dias + diasI, memoria,
+      avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado || intEstimada, opcional: false, paralelo: false,
       removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos, custo, margemPct, preco,
-      ajustado: (dAj != null && dAj !== fx.dias) || extras.length > 0,
+      ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0,
+      viagem: { diasCalculados: fx.dias, dias }, integracao: { diasCalculados: dInt, dias: diasI, estimada: intEstimada },
     });
-
-    // 6. Integração (uma vez): o maior prazo pedido entre os questionários.
-    let dInt = 0, intEstimada = false;
-    for (const q of ent.questionarios) {
-      if (q.respostas?.seg_integracao !== "sim") continue;
-      const n = num(q.respostas.seg_integracao__detalhe) ?? num(String(q.respostas.seg_integracao__detalhe || "").replace(/[^\d,.]/g, ""));
-      if (n == null || n <= 0) { intEstimada = true; dInt = Math.max(dInt, 1); } else dInt = Math.max(dInt, Math.ceil(n));
-    }
-    const ai = aj.integracao || {};
-    const { dias: diAj, extras: exI } = aplicarAjuste(ai);
-    const diasI = diAj ?? dInt;
-    {
-      const custosI: LinhaCusto[] = [...custosCampo(p, equipeViagem, diasI)];
-      for (const e of exI) custosI.push(linha("outros", e.descricao, 1, "un.", e.valor));
-      const mI = ai.margem != null && Number.isFinite(ai.margem) ? ai.margem : margemPadrao;
-      const pr = precificar(p, custosI, mI);
-      const memI = [dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe dias se for preciso)"];
-      if (diAj != null && diAj !== dInt) memI.push(`Ajustado pelo Comercial para ${fmt(diAj)} dia(s)${ai.justificativa ? `: ${ai.justificativa}` : ""}`);
-      mobItens.push({
-        id: "integracao", tipo: "integracao", titulo: "Integração de segurança", diasCalculados: dInt, dias: diasI, memoria: memI,
-        avisos: intEstimada ? ["Duração da integração não informada."] : [], estimado: intEstimada, opcional: false, paralelo: false,
-        removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos: custosI, custo: pr.custo, margemPct: mI, preco: pr.preco,
-        ajustado: (diAj != null && diAj !== dInt) || exI.length > 0,
-      });
-    }
   }
 
   const itens = [...mobItens, ...servicos];
   const validos = itens.filter((i) => !i.removido);
   const principais = validos.filter((i) => !i.opcional);
   const soma = (l: ItemCalculado[], k: "custo" | "preco") => r2(l.reduce((s, i) => s + i[k], 0));
-  /** Mobilização + integração + o maior entre a sequência e cada item em paralelo. */
+  /** Mobilização (com a integração) + o maior entre a sequência e cada item em paralelo. */
   const prazo = (l: ItemCalculado[]) => {
     const fixo = l.filter((i) => i.tipo !== "servico").reduce((s, i) => s + i.dias, 0);
     const serv = l.filter((i) => i.tipo === "servico");

@@ -14,7 +14,7 @@ const numOuNull = (v: unknown): number | null | undefined => {
 
 /** Um ajuste muda o cálculo (e por isso exige justificativa)? */
 export const ajusteMudaCalculo = (a: AjusteItem) =>
-  a.dias != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
+  a.dias != null || a.diasIntegracao != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
   || (!!a.sedimento && Object.keys(a.sedimento).length > 0);
 
 /** Limites dos dados de sedimento informados pelo Comercial. */
@@ -27,6 +27,7 @@ export const LIMITES_SEDIMENTO: Record<keyof SedimentoAjuste, { rotulo: string; 
 export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajustes: Ajustes } | { erro: string } {
   if (bruto == null) return { ajustes: {} };
   if (typeof bruto !== "object" || Array.isArray(bruto)) return { erro: "Ajustes inválidos." };
+  bruto = integracaoNaMobilizacao(bruto as Record<string, unknown>, idsValidos);
   const out: Ajustes = {};
   for (const [id, v] of Object.entries(bruto as Record<string, unknown>)) {
     if (!idsValidos.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
@@ -37,6 +38,11 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
     if (dias != null) {
       if (dias < 0 || dias > LIMITE_DIAS) return { erro: `Dias devem ficar entre 0 e ${LIMITE_DIAS}.` };
       r.dias = Math.round(dias * 10) / 10;
+    }
+    const dInt = numOuNull(a.diasIntegracao);
+    if (dInt != null && id === "mobilizacao") {
+      if (dInt < 0 || dInt > LIMITE_DIAS) return { erro: `Dias de integração devem ficar entre 0 e ${LIMITE_DIAS}.` };
+      r.diasIntegracao = Math.round(dInt * 10) / 10;
     }
     const margem = numOuNull(a.margem);
     if (margem != null) {
@@ -104,6 +110,20 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
     if (Object.keys(r).length) out[id] = r;
   }
   return { ajustes: out };
+}
+
+/** A integração virou parte da mobilização: o ajuste antigo do item
+ *  "integracao" (dias, custos extras, justificativa) passa para a mobilização. */
+function integracaoNaMobilizacao(b: Record<string, unknown>, ids: Set<string>): Record<string, unknown> {
+  const old = b.integracao as Record<string, unknown> | undefined;
+  if (!old || typeof old !== "object" || ids.has("integracao") || !ids.has("mobilizacao")) return b;
+  const mob = { ...((b.mobilizacao as Record<string, unknown>) || {}) };
+  if (mob.diasIntegracao == null && typeof old.dias === "number") mob.diasIntegracao = old.dias;
+  if (Array.isArray(old.extras) && old.extras.length) mob.extras = [...(Array.isArray(mob.extras) ? mob.extras : []), ...old.extras];
+  if (!mob.justificativa && typeof old.justificativa === "string") mob.justificativa = old.justificativa;
+  const out: Record<string, unknown> = { ...b, mobilizacao: mob };
+  delete out.integracao;
+  return out;
 }
 
 /** Distância em km (vazio = não informada). */

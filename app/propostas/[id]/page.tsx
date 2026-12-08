@@ -458,11 +458,18 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                     </>}
                   </div>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 90 }}>
-                      <span className="detalhe">Dias</span>
-                      <input key={`d${aj.dias ?? ""}`} defaultValue={campo(aj.dias)} placeholder={String(i.diasCalculados)} inputMode="decimal"
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2, width: i.viagem ? 110 : 90 }}>
+                      <span className="detalhe">{i.viagem ? "Dias de viagem" : "Dias"}</span>
+                      <input key={`d${aj.dias ?? ""}`} defaultValue={campo(aj.dias)} placeholder={String(i.viagem ? i.viagem.diasCalculados : i.diasCalculados)} inputMode="decimal"
                         onBlur={(e) => onMudar({ dias: num(e.target.value) })} />
                     </label>
+                    {i.integracao && (
+                      <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 130 }}>
+                        <span className="detalhe">Dias de integração</span>
+                        <input key={`i${aj.diasIntegracao ?? ""}`} defaultValue={campo(aj.diasIntegracao)} placeholder={String(i.integracao.diasCalculados)} inputMode="decimal"
+                          onBlur={(e) => onMudar({ diasIntegracao: num(e.target.value) })} />
+                      </label>
+                    )}
                     <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 100 }}>
                       <span className="detalhe">Margem %</span>
                       <input key={`m${aj.margem ?? ""}`} defaultValue={campo(aj.margem)} placeholder="da proposta" inputMode="decimal"
@@ -484,13 +491,13 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                   {i.sedimento && <AjusteSedimento i={i} aj={aj} onMudar={onMudar} />}
                   <Extras extras={aj.extras || []} onMudar={(extras) => onMudar({ extras: extras.length ? extras : undefined })} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
-                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, equipe, margem, sedimento e custos extras)" : ""}</span>
+                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, integração, equipe, margem, sedimento e custos extras)" : ""}</span>
                     <input id={`just-${i.id}`} value={aj.justificativa || ""} maxLength={500} aria-invalid={precisaJust || undefined}
                       placeholder="Ex.: altura medida na batimetria; cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
                   </label>
                   {Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
-                      onClick={() => onMudar({ dias: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
+                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
                       Voltar ao calculado
                     </button>
                   )}

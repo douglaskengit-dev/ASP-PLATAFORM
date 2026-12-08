@@ -182,12 +182,19 @@ test("engenheiro sênior em viagem tem diária própria (sem ela, a do engenheir
   assert.equal(linhaSr(antigo).unitario, P.diaria_mob_engenheiro);
 });
 
-test("integração: dias do questionário entram uma vez", () => {
+test("integração: dias do questionário entram uma vez, dentro da mobilização", () => {
   const resp = { seg_integracao: "sim", seg_integracao__detalhe: "2", faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }, { tag: "B", diametro: "10", altura: "10" }] };
   const r = proposta([{ id: "q", tipo: "costado", respostas: resp }]);
-  const integ = r.itens.filter((i) => i.tipo === "integracao");
-  assert.equal(integ.length, 1);
-  assert.equal(integ[0].dias, 2);
+  assert.equal(r.itens.filter((i) => i.tipo === "integracao").length, 0, "sem item próprio");
+  const mob = r.itens.find((i) => i.id === "mobilizacao");
+  assert.equal(mob.integracao.dias, 2);
+  assert.equal(mob.dias, mob.viagem.dias + 2);
+  assert.equal(mob.titulo, "Mobilização, desmobilização e integração");
+  assert.ok(mob.custos.some((c) => c.descricao.startsWith("Integração: Hotel")));
+  // Duas mobilizações: a integração (custo da equipe) se repete.
+  const custoInt = (it) => it.custos.filter((c) => c.descricao.startsWith("Integração")).reduce((s, c) => s + c.total, 0);
+  const r2 = proposta([{ id: "q", tipo: "costado", respostas: resp }], { ajustes: { mobilizacao: { fretes: { mobilizacoes: 2 } } } });
+  perto(custoInt(r2.itens.find((i) => i.id === "mobilizacao")), 2 * custoInt(mob));
   // bomba de alta pressão só uma vez, mesmo com dois tanques
   assert.equal(r.itens.flatMap((i) => i.custos).filter((c) => c.descricao.startsWith("Bomba")).length, 1);
 });
@@ -292,11 +299,19 @@ test("prazo considera item em paralelo mais longo que a sequência", () => {
   assert.equal(r.totais.prazoDias, r.itens[0].dias + b.dias);
 });
 
-test("integração sempre existe e aceita dias quando o cliente não pediu", () => {
+test("integração aceita dias quando o cliente não pediu; ajuste antigo do item integração passa para a mobilização", () => {
   const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
-  assert.equal(proposta(q).itens.find((i) => i.id === "integracao").dias, 0);
-  const r = proposta(q, { ajustes: { integracao: { dias: 2, justificativa: "exigência verbal" } } });
-  assert.equal(r.itens.find((i) => i.id === "integracao").dias, 2);
+  const mob = (r) => r.itens.find((i) => i.id === "mobilizacao");
+  assert.equal(mob(proposta(q)).integracao.dias, 0);
+  assert.equal(mob(proposta(q)).titulo, "Mobilização e desmobilização");
+  const r = proposta(q, { ajustes: { mobilizacao: { diasIntegracao: 2, justificativa: "exigência verbal" } } });
+  assert.equal(mob(r).integracao.dias, 2);
+  // Proposta salva antes: ajuste no item "integracao".
+  const antigo = { integracao: { dias: 3, extras: [{ descricao: "Exame", valor: 100 }], justificativa: "exigência verbal" } };
+  assert.equal(mob(proposta(q, { ajustes: antigo })).integracao.dias, 3);
+  const v = validarAjustes(antigo, new Set(proposta(q).itens.map((i) => i.id)));
+  assert.equal(v.ajustes.integracao, undefined);
+  assert.deepEqual([v.ajustes.mobilizacao.diasIntegracao, v.ajustes.mobilizacao.extras.length, v.ajustes.mobilizacao.justificativa], [3, 1, "exigência verbal"]);
 });
 
 test("torre completa não fica estimada só por depender da batimetria", () => {
@@ -422,7 +437,8 @@ test("fechar ganho: uma OS por equipamento × serviço aceito, tanque do questio
   const { oss, diasIntegracao } = plano.planoDeOs(r, aceitos, qs);
   assert.equal(oss.length, serv.length - 1, "uma OS por serviço aceito, sem mobilização/integração");
   assert.ok(!oss.some((o) => o.itemId === limpezaTq2.id), "serviço não aceito não vira OS");
-  assert.equal(diasIntegracao, r.itens.find((i) => i.tipo === "integracao").dias);
+  assert.equal(diasIntegracao, 2);
+  assert.equal(diasIntegracao, r.itens.find((i) => i.tipo === "mobilizacao").integracao.dias);
   const tq1 = oss.find((o) => o.equipamento === "TQ-01");
   assert.match(tq1.identificacao, /^TQ-01 — /);
   assert.deepEqual([tq1.tanque.formato, tq1.tanque.diametro, tq1.tanque.altura, tq1.tanque.capacidade, tq1.tanque.origem_agua], ["circular", "10", "5", "393", "outra"]);
