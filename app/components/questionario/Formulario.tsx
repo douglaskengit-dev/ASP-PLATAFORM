@@ -109,7 +109,7 @@ function CampoUi({ c, valores, mudar, str, ro, marcado, difere, doCliente, origi
   const uid = useId();
   const aviso = avisos?.[c.id];
   const cls = `${s.entrada} ${difere(c.id) ? s.corrigido : ""} ${aviso ? s.comAviso : ""}`;
-  const selo = c.calculo && <Selo />;
+  const selo = <>{c.calculo && <Selo />}{c.interno && <span className={s.selo} title="Pergunta interna: não aparece no link do cliente">Comercial responde</span>}</>;
   const ajuda = c.ajuda && <span className={s.ajuda} id={`${uid}-a`}>{c.ajuda}</span>;
   const descr = [c.ajuda ? `${uid}-a` : "", aviso ? `${uid}-v` : ""].filter(Boolean).join(" ") || undefined;
   const fora = foraDeContexto && <span className={s.ajuda}>(não se aplica com as respostas atuais)</span>;

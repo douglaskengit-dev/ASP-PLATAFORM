@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Formulario, { idDoCampo } from "@/app/components/questionario/Formulario";
 import Anexos, { type AnexoUi } from "@/app/components/questionario/Anexos";
-import { QUESTIONARIOS, pendencias, type Pendencia, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
+import { QUESTIONARIOS, definicaoDoCliente, pendencias, type Pendencia, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 
 interface Dados {
   tipo: TipoQuestionario; cliente: string | null; situacao: string; editavel: boolean; respondido_em: string | null;
@@ -77,7 +77,8 @@ export default function QuestionarioPublico({ params }: { params: { token: strin
     return () => window.removeEventListener("beforeunload", aviso);
   }, []);
 
-  const def = dados ? QUESTIONARIOS[dados.tipo] : null;
+  // Sem as perguntas internas (o Comercial responde na revisão).
+  const def = useMemo(() => (dados ? definicaoDoCliente(QUESTIONARIOS[dados.tipo]) : null), [dados]);
   const pend = useMemo(() => (def ? pendencias(def, valores) : []), [def, valores]);
   const faltas = pend.filter((p) => p.tipo === "falta");
   const conferir = pend.filter((p) => p.tipo === "verificar");

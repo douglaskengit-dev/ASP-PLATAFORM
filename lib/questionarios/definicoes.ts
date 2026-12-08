@@ -32,6 +32,9 @@ interface Base {
   mostrarSe?: Condicao[];
   /** Teclado e preenchimento automático do navegador. */
   entrada?: "email" | "tel" | "nome" | "empresa";
+  /** Pergunta do Comercial: não aparece no link do cliente; é respondida na
+   *  revisão (sem motivo de correção). */
+  interno?: boolean;
 }
 export type Campo =
   | (Base & { tipo: "texto" | "textoLongo" | "data" })
@@ -135,8 +138,8 @@ const ESTRUTURA: Secao = {
   titulo: "Estrutura disponível no local",
   descricao: "Se algo não existir no local, a ASP leva (gerador, banheiro químico) e isso entra no orçamento.",
   campos: [
-    { id: "seg_energia", tipo: "simnao", rotulo: "Há tomada ou ponto de energia perto do equipamento que a ASP possa usar?", calculo: true,
-      ajuda: "Se não houver, a ASP leva gerador.", detalhe: { rotulo: "Tensão disponível", unidade: "V" } },
+    { id: "seg_energia", tipo: "simnao", rotulo: "Há tomada ou ponto de energia perto do equipamento que a ASP possa usar?", calculo: true, interno: true,
+      ajuda: "Respondida pelo Comercial na revisão (não aparece para o cliente). Se não houver, a ASP leva gerador.", detalhe: { rotulo: "Tensão disponível", unidade: "V" } },
     { id: "seg_agua", tipo: "simnao", rotulo: "Há ponto de água (torneira ou mangueira) que a ASP possa usar?", calculo: true },
     { id: "seg_banheiro", tipo: "simnao", rotulo: "A equipe poderá usar banheiro e vestiário do local?", calculo: true,
       ajuda: "Se não, a ASP leva banheiro químico." },
@@ -379,6 +382,27 @@ export const ROTULO_SITUACAO: Record<SituacaoQuestionario, string> = {
 /** Todos os campos (sem as seções). */
 export const camposDe = (d: DefinicaoQuestionario) => d.secoes.flatMap((s) => s.campos);
 
+/** O questionário como o cliente vê no link: sem as perguntas internas
+ *  (respondidas pelo Comercial) e sem seções que ficaram vazias. */
+export function definicaoDoCliente(d: DefinicaoQuestionario): DefinicaoQuestionario {
+  if (!camposDe(d).some((c) => c.interno)) return d;
+  return { ...d, secoes: d.secoes.map((s) => ({ ...s, campos: s.campos.filter((c) => !c.interno) })).filter((s) => s.campos.length) };
+}
+/** Chaves das respostas que pertencem às perguntas internas (com __detalhe e __outro). */
+export function chavesInternas(d: DefinicaoQuestionario): Set<string> {
+  const k = new Set<string>();
+  for (const c of camposDe(d)) if (c.interno) [c.id, `${c.id}__detalhe`, `${c.id}__outro`].forEach((x) => k.add(x));
+  return k;
+}
+/** Só as respostas das perguntas internas (para não se perderem quando o cliente salva). */
+export function respostasInternas(d: DefinicaoQuestionario, r: Respostas | null | undefined): Respostas {
+  const k = chavesInternas(d), out: Respostas = {};
+  for (const [c, v] of Object.entries(r || {})) if (k.has(c)) out[c] = v;
+  return out;
+}
+/** O caminho de uma resposta (campo, campo__detalhe ou tabela.i.coluna) é de pergunta interna? */
+export const caminhoInterno = (d: DefinicaoQuestionario, caminho: string) => chavesInternas(d).has(caminho.split(".")[0]);
+
 const LIMITE_TEXTO = 2000;
 const LIMITE_LINHAS = 50;
 const txt = (v: unknown, max = LIMITE_TEXTO) => (typeof v === "string" ? v.slice(0, max) : typeof v === "number" ? String(v) : "");
@@ -497,7 +521,7 @@ export function pendencias(d: DefinicaoQuestionario, r: Respostas): Pendencia[] 
   if (ini != null && fim != null && fim <= ini) p.push({ campo: "seg_hora_fim", rotulo: "Horário de trabalho", tipo: "verificar", texto: "O fim precisa ser depois do início." });
   const email = typeof r.resp_email === "string" ? r.resp_email.trim() : "";
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) p.push({ campo: "resp_email", rotulo: "Seu e-mail", tipo: "verificar", texto: "E-mail incompleto." });
-  if (r.seg_energia === "nao") p.push({ campo: "seg_energia", rotulo: "Energia elétrica", tipo: "custo", texto: "Sem energia no local: entra gerador e combustível." });
+  if (r.seg_energia === "nao" && camposDe(d).some((c) => c.id === "seg_energia")) p.push({ campo: "seg_energia", rotulo: "Energia elétrica", tipo: "custo", texto: "Sem energia no local: entra gerador e combustível." });
   if (r.seg_banheiro === "nao") p.push({ campo: "seg_banheiro", rotulo: "Banheiro e vestiário", tipo: "custo", texto: "Sem banheiro: entra banheiro químico." });
   if (r.descarte === "separacao" && camposDe(d).some((c) => c.id === "descarte" && campoVisivel(c, r)))
     p.push({ campo: "descarte", rotulo: "Descarte", tipo: "custo", texto: "Descarte com separação: entram geobag, floculante e polímero." });

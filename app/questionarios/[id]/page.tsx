@@ -10,7 +10,7 @@ import Formulario from "@/app/components/questionario/Formulario";
 import Anexos, { type AnexoUi } from "@/app/components/questionario/Anexos";
 import CompletarCadastro, { type CartaoCadastroUi } from "@/app/components/questionario/CompletarCadastro";
 import {
-  diferencas, pendencias, QUESTIONARIOS, ROTULO_SITUACAO, rotuloDoCaminho, textoDoValor,
+  caminhoInterno, diferencas, pendencias, QUESTIONARIOS, ROTULO_SITUACAO, rotuloDoCaminho, textoDoValor,
   type Respostas, type SituacaoQuestionario, type TipoQuestionario, type Valor,
 } from "@/lib/questionarios/definicoes";
 
@@ -44,6 +44,8 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
   const base = q ? (q.revisao ?? q.respostas) : {};
   const atuais = edicao ?? base;
   const mudancas = useMemo(() => (def && q?.revisao && edicao ? diferencas(def, q.revisao, edicao) : []), [def, q, edicao]);
+  // Só perguntas internas (respondidas pelo Comercial): não é correção do cliente, o motivo é opcional.
+  const soInternas = !!def && mudancas.length > 0 && mudancas.every((m) => caminhoInterno(def, m.caminho));
   const pend = useMemo(() => {
     if (!def) return [];
     const p = pendencias(def, atuais);
@@ -170,13 +172,15 @@ export default function RevisaoQuestionario({ params }: { params: { id: string }
         <div style={{ position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 20, background: "var(--bg-card)", borderTop: "1px solid var(--borda)", boxShadow: "0 -4px 16px rgba(0,0,0,.12)" }}>
           <div className="page-larga" style={{ padding: "12px 16px", display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
             <label style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="detalhe">{mudancas.length} {mudancas.length === 1 ? "correção" : "correções"} — motivo (obrigatório)</span>
-              <input value={motivo} maxLength={1000} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: cliente confirmou por telefone; diâmetro estava em mm" />
+              <span className="detalhe">{soInternas
+                ? `${mudancas.length === 1 ? "Resposta do Comercial" : `${mudancas.length} respostas do Comercial`} — observação (opcional)`
+                : `${mudancas.length} ${mudancas.length === 1 ? "correção" : "correções"} — motivo (obrigatório)`}</span>
+              <input value={motivo} maxLength={1000} onChange={(e) => setMotivo(e.target.value)} placeholder={soInternas ? "Ex.: visto na visita técnica" : "Ex.: cliente confirmou por telefone; diâmetro estava em mm"} />
             </label>
             <button type="button" className="btn-doc" disabled={ocupado} onClick={() => setEdicao(q.revisao ? { ...q.revisao } : null)}>Desfazer</button>
-            <button type="button" className="btn-azul" disabled={ocupado || !motivo.trim()}
-              onClick={() => acao({ acao: "corrigir", revisao: edicao, motivo }, "Correções salvas.")}>
-              Salvar correções
+            <button type="button" className="btn-azul" disabled={ocupado || (!soInternas && !motivo.trim())}
+              onClick={() => acao({ acao: "corrigir", revisao: edicao, motivo }, soInternas ? "Respostas salvas." : "Correções salvas.")}>
+              {soInternas ? "Salvar respostas" : "Salvar correções"}
             </button>
           </div>
         </div>
