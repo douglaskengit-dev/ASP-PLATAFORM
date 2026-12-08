@@ -45,6 +45,19 @@ export function valorFrete(f: Fretes | undefined, k: ChaveFrete): number | null 
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
 }
 
+/** Dados do cálculo de sedimentos que o Comercial informa num item de
+ *  limpeza (vazio = o que veio do questionário / da tabela de preços).
+ *  Ex.: altura medida na batimetria, só as células que a ASP limpa. */
+export interface SedimentoAjuste { area?: number | null; alturaCm?: number | null; vazao?: number | null }
+/** Cálculo de sedimentos de um item de limpeza (para a tela e o documento). */
+export interface SedimentoCalculado {
+  area: number | null; alturaCm: number | null; volume: number; vazao: number; horas: number; diasBombeamento: number;
+  /** O que veio do Comercial (e não do questionário/tabela). */
+  informado: { area: boolean; alturaCm: boolean; vazao: boolean };
+  /** Área calculada pelo questionário (antes do ajuste). */
+  areaQuestionario: number | null; alturaQuestionario: number | null; vazaoPadrao: number;
+}
+
 /** O que o Comercial muda num item (vazio = como calculado). */
 export interface AjusteItem {
   dias?: number | null;
@@ -58,6 +71,8 @@ export interface AjusteItem {
   justificativa?: string;
   /** Só na mobilização. */
   fretes?: Fretes;
+  /** Só em itens de limpeza de sedimentos. */
+  sedimento?: SedimentoAjuste;
 }
 export type Ajustes = Record<string, AjusteItem>;
 
@@ -102,6 +117,8 @@ export interface ItemCalculado {
   preco: number;
   ajustado: boolean;
   nota?: string;
+  /** Itens de limpeza de sedimentos. */
+  sedimento?: SedimentoCalculado;
 }
 
 export interface Totais {
@@ -175,6 +192,7 @@ interface Base {
   /** Custos que dependem só deste item. */
   consumo?: LinhaCusto[];
   fixos?: ("costado" | "separacao")[];
+  sedimento?: SedimentoCalculado;
 }
 
 const ROTULO_SERV: Record<string, string> = {
@@ -192,22 +210,31 @@ export function chavesDasLinhas(linhas: Record<string, string>[]): string[] {
 function tagDe(l: Record<string, string>, item: string, i: number) { return l.tag?.trim() || `${item} ${i + 1}`; }
 
 /** Dias de limpeza de sedimentos (seção 4.2) e insumos de separação (4.3). */
+const valido = (v: number | null | undefined, min = 0): v is number => typeof v === "number" && Number.isFinite(v) && v > min - 1e-9;
+
 function limpezaSedimentos(
-  p: Parametros, r: Respostas, area: number | null, areaTexto: string, sedCm: number | null, montagem: number, montagemTexto: string,
-): { dias: number; memoria: string[]; avisos: string[]; estimado: boolean; consumo: LinhaCusto[]; separacao: boolean } {
+  p: Parametros, r: Respostas, areaQ: number | null, areaTextoQ: string, sedQ: number | null, montagem: number, montagemTexto: string,
+  aj?: SedimentoAjuste,
+): { dias: number; memoria: string[]; avisos: string[]; estimado: boolean; consumo: LinhaCusto[]; separacao: boolean; sedimento: SedimentoCalculado } {
   const memoria: string[] = [], avisos: string[] = [];
   let estimado = false;
   const seg = (p.pct_seguranca_dias ?? 15) / 100;
   const { horas, texto: horasTexto } = horasPorDia(p, r);
-  const vazao = p.vazao_bomba || 1.5;
-  if (area == null) { avisos.push("Medidas em branco: dias de bombeamento não calculados."); estimado = true; }
-  if (sedCm == null) { avisos.push("Altura de sedimentos em branco: considerado 0."); estimado = true; }
+  const vazaoPadrao = p.vazao_bomba || 1.5;
+  // O que o Comercial informou vale mais que o questionário e a tabela.
+  const inf = { area: valido(aj?.area) && aj!.area! > 0, alturaCm: valido(aj?.alturaCm), vazao: valido(aj?.vazao) && aj!.vazao! > 0 };
+  const area = inf.area ? aj!.area! : areaQ;
+  const sedCm = inf.alturaCm ? aj!.alturaCm! : sedQ;
+  const vazao = inf.vazao ? aj!.vazao! : vazaoPadrao;
+  const areaTexto = inf.area ? `Área a limpar = ${fmt(area!)} m² (informada pelo Comercial; questionário: ${areaQ != null ? `${fmt(areaQ)} m²` : "em branco"})` : areaTextoQ;
+  if (area == null) { avisos.push("Medidas em branco: dias de bombeamento não calculados (informe a área a limpar)."); estimado = true; }
+  if (sedCm == null) { avisos.push("Altura de sedimentos em branco: considerado 0 (informe a altura)."); estimado = true; }
   const vol = (area ?? 0) * ((sedCm ?? 0) / 100);
   const rend = vazao * horas;
   const bomb = vol > 0 ? Math.ceil((vol / rend) * (1 + seg)) : 0;
   memoria.push(areaTexto);
-  memoria.push(`Volume = ${fmt(area ?? 0)} m² × ${fmt((sedCm ?? 0) / 100)} m = ${fmt(vol)} m³`);
-  memoria.push(`Rendimento = ${fmt(vazao)} m³/h × ${horasTexto} = ${fmt(rend)} m³/dia`);
+  memoria.push(`Volume = ${fmt(area ?? 0)} m² × ${fmt((sedCm ?? 0) / 100, 4)} m = ${fmt(vol)} m³${inf.alturaCm ? ` (altura de ${fmt(sedCm!)} cm informada pelo Comercial; questionário: ${sedQ != null ? `${fmt(sedQ)} cm` : "em branco"})` : ""}`);
+  memoria.push(`Rendimento = ${fmt(vazao)} m³/h${inf.vazao ? " (vazão informada pelo Comercial)" : ""} × ${horasTexto} = ${fmt(rend)} m³/dia`);
   memoria.push(`Bombeamento = ⌈ ${fmt(vol)} ÷ ${fmt(rend)} × ${fmt(1 + seg)} ⌉ = ${bomb} dia(s)`);
   memoria.push(`${montagemTexto}: ${montagem} dia(s)`);
   const consumo: LinhaCusto[] = [];
@@ -223,7 +250,11 @@ function limpezaSedimentos(
     consumo.push({ grupo: "consumo", descricao: `Polímero (${bomb} d × ${fmt(horas)} h × ${fmt(p.polimero_kg_h ?? 0, 4)} kg/h, +${fmt((sob - 1) * 100)}%)`, qtd: r2(kg), unidade: "kg", unitario: r2((p.custo_polimero ?? 0) * sob), total: 0 });
     memoria.push(`Descarte com separação: ${bags} cage bag(s), ${fmt(litros)} L de floculante, ${fmt(kg, 3)} kg de polímero`);
   }
-  return { dias: bomb + montagem, memoria, avisos, estimado, consumo, separacao };
+  const sedimento: SedimentoCalculado = {
+    area, alturaCm: sedCm, volume: r2(vol), vazao, horas, diasBombeamento: bomb, informado: inf,
+    areaQuestionario: areaQ, alturaQuestionario: sedQ, vazaoPadrao,
+  };
+  return { dias: bomb + montagem, memoria, avisos, estimado, consumo, separacao, sedimento };
 }
 
 function areaFundo(l: Record<string, string>): { area: number | null; texto: string } {
@@ -238,7 +269,7 @@ function areaFundo(l: Record<string, string>): { area: number | null; texto: str
   return { area: a, texto: `Área do fundo = π × (${fmt(d)}/2)² = ${fmt(a)} m²` };
 }
 
-function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Base[]; avisos: string[] } {
+function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes = {}): { itens: Base[]; avisos: string[] } {
   const r = q.respostas || {};
   const linhas = linhasDe(r);
   const avisos: string[] = [];
@@ -269,11 +300,11 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
         }
         if (s.includes("limpeza")) {
           const a = areaFundo(l);
-          const lp = limpezaSedimentos(p, r, a.area, a.texto, num(l.sedimentos), p.dias_montagem_tanque ?? 4, "Montagem/desmontagem no tanque");
+          const lp = limpezaSedimentos(p, r, a.area, a.texto, num(l.sedimentos), p.dias_montagem_tanque ?? 4, "Montagem/desmontagem no tanque", aj[id("limpeza", i)]?.sedimento);
           itens.push({
             ...base("limpeza", i, l, "tanque", "Limpeza de sedimentos"),
             dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
-            usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [],
+            usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [], sedimento: lp.sedimento,
           });
         }
         if (s.includes("ut_fundo")) {
@@ -321,12 +352,12 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo): { itens: Ba
           const cel = num(l.celulas), c = num(l.comprimento), w = num(l.largura);
           const area = cel != null && c != null && w != null ? cel * c * w : null;
           const texto = area != null ? `Área do fundo = ${fmt(cel!)} células × ${fmt(c!)} × ${fmt(w!)} = ${fmt(area)} m²` : "Área do fundo: células ou medidas em branco";
-          const lp = limpezaSedimentos(p, r, area, texto, num(l.sedimentos), p.dias_montagem_torre ?? 2, "Montagem/desmontagem na torre");
+          const lp = limpezaSedimentos(p, r, area, texto, num(l.sedimentos), p.dias_montagem_torre ?? 2, "Montagem/desmontagem na torre", aj[id("limpeza", i)]?.sedimento);
           const depende = s.includes("visual_batimetria");
           itens.push({
             ...base("limpeza", i, l, "torre", "Fase 2: limpeza e separação dos resíduos"),
             dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
-            usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [],
+            usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [], sedimento: lp.sedimento,
             opcional: depende, nota: depende ? "Valor revisado após a batimetria." : undefined,
           });
         }
@@ -477,7 +508,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   // 1. Itens de serviço com equipe e dias (antes dos custos compartilhados).
   const bases: Base[] = [];
   for (const q of ent.questionarios) {
-    const g = itensDoQuestionario(p, q);
+    const g = itensDoQuestionario(p, q, aj);
     bases.push(...g.itens);
     avisos.push(...g.avisos);
   }
@@ -495,7 +526,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     }
     const { dias } = aplicarAjuste(a);
     return {
-      b, a, equipe: eq, equipeCalculada, dias: dias ?? b.dias, ajustado: (dias != null && dias !== b.dias) || ajEq || !!a.extras?.length,
+      b, a, equipe: eq, equipeCalculada, dias: dias ?? b.dias, ajustado: (dias != null && dias !== b.dias) || ajEq || !!a.extras?.length || !!b.sedimento && !!a.sedimento && Object.values(b.sedimento.informado).some(Boolean),
       opcional: a.opcional ?? !!b.opcional, paralelo: !!a.paralelo, removido: !!a.removido,
       robo: b.usaRobo ? (a.robo ?? b.roboPadrao) : false,
     };
@@ -561,7 +592,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     return {
       id: b.id, tipo: "servico", questionarioId: b.questionarioId, servico: b.servico, titulo: b.titulo, equipamento: b.equipamento,
       diasCalculados: b.dias, dias, memoria, avisos: avisosItem, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
-      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota,
+      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota, sedimento: b.sedimento,
     };
   });
 
