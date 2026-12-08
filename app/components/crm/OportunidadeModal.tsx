@@ -69,6 +69,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
 
         <Situacao op={op} etapas={etapas} hoje={hoje} perfil={perfil} ocupado={ocupado} acao={acao} onFecharGanho={(d) => setGanho({ data: d })} />
         <ProximaAcao op={op} hoje={hoje} ocupado={ocupado} acao={acao} />
+        <FrequenciaContato op={op} ocupado={ocupado} acao={acao} />
         <Atividades op={op} hoje={hoje} />
         {/* key: ao ganhar/perder, a versão atual muda de situação no servidor. */}
         <Propostas key={op.resultado || "aberta"} processoId={op.id} hoje={hoje} aberta={(op.resultado || "aberta") === "aberta"} onValorMudou={onMudou} />
@@ -326,6 +327,42 @@ function ProximaAcao({ op, hoje, ocupado, acao }: { op: Oportunidade; hoje: stri
         )}
       </div>
       <p className="detalhe" style={{ margin: 0 }}>No dia, o responsável recebe um aviso. Defina sempre a próxima ação: oportunidade sem ela costuma esfriar.</p>
+    </section>
+  );
+}
+
+/** "Entrar em contato a cada N dias": entra nas Tarefas do dia (Dashboard
+ *  Comercial) quando passa N dias da última atividade registrada. */
+function FrequenciaContato({ op, ocupado, acao }: { op: Oportunidade; ocupado: boolean; acao: Acao }) {
+  const atual = op.contato_a_cada_dias == null ? "" : String(op.contato_a_cada_dias);
+  const [dias, setDias] = useState(atual);
+  useEffect(() => { setDias(atual); }, [atual]);
+  if (op.resultado !== "aberta") return null;
+  const mudou = dias.trim() !== atual;
+  return (
+    <section className={s.bloco}>
+      <h3>Frequência de contato</h3>
+      <div className={s.linhaForm}>
+        <label className={s.campo}>
+          <span>Entrar em contato a cada (dias)</span>
+          <input type="number" min={1} max={365} step={1} inputMode="numeric" value={dias} placeholder="Ex.: 15"
+            onChange={(e) => setDias(e.target.value)} />
+        </label>
+        <button type="button" className="btn-azul" disabled={ocupado || !mudou}
+          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: dias.trim() }))}>
+          Salvar frequência
+        </button>
+        {atual && (
+          <button type="button" className="btn-doc" disabled={ocupado}
+            onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: "" }))}>
+            Tirar
+          </button>
+        )}
+      </div>
+      <p className="detalhe" style={{ margin: 0 }}>
+        Conta da última atividade registrada. Passado o prazo, a oportunidade entra em “Entrar em contato” nas Tarefas do dia;
+        registrar uma atividade zera a contagem.
+      </p>
     </section>
   );
 }

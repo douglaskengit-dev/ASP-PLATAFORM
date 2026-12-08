@@ -7,6 +7,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import TituloPagina from "@/app/components/TituloPagina";
+import TarefasDoDia from "@/app/components/TarefasDoDia";
 import { BarrasHorizontais } from "@/app/components/DashboardCharts";
 import type { PainelComercial as PainelComercialBase } from "@/lib/asp/dashboard-comercial";
 import { infoTemperatura } from "@/lib/validacao/crm";
@@ -29,6 +30,7 @@ export default function DashboardComercialPage() {
     <div className="page-larga">
       <TituloPagina titulo="Dashboard Comercial" subtitulo="Clientes, renovações e o funil do Follow-up — horário de Brasília" />
       <AbasDashboard atual="comercial" paineis={paineis} />
+      <TarefasDoDia />
 
       <form className={s.filtros} onSubmit={(e) => e.preventDefault()} aria-label="Filtros do Dashboard">
         <CamposPeriodo f={f} setF={setF} muda={muda} />

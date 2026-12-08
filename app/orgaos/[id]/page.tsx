@@ -562,7 +562,11 @@ export default function OrgaoDetalhePage() {
           )}
         </section>
 
-        {crm && <Comercial orgaoId={orgao.id} oportunidades={oportunidades} atividades={atividades} />}
+        {crm && (
+          <Comercial orgaoId={orgao.id} oportunidades={oportunidades} atividades={atividades}
+            contato={{ cadaDias: (orgao as any).contato_a_cada_dias ?? null, ultimo: (orgao as any).ultimo_contato_em ?? null }}
+            aoMudarContato={(c) => setOrgao((o) => (o ? ({ ...o, ...c } as OrgaoComContatos) : o))} />
+        )}
 
         <section className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -602,8 +606,10 @@ export default function OrgaoDetalhePage() {
 
 /** Ficha 360° — o lado comercial do cliente: resumo do Follow-up, as
  *  oportunidades (abrem a ficha no Follow-up) e as últimas atividades. */
-function Comercial({ orgaoId, oportunidades, atividades }: {
+function Comercial({ orgaoId, oportunidades, atividades, contato, aoMudarContato }: {
   orgaoId: string; oportunidades: OportunidadeCliente[]; atividades: AtividadeCliente[];
+  contato: { cadaDias: number | null; ultimo: string | null };
+  aoMudarContato: (c: { contato_a_cada_dias: number | null; ultimo_contato_em: string | null }) => void;
 }) {
   const r = resumoComercialCliente(oportunidades);
   const hoje = hojeSP();
@@ -628,6 +634,8 @@ function Comercial({ orgaoId, oportunidades, atividades }: {
           + Nova oportunidade
         </Link>
       </div>
+
+      <ContatoRelacionamento orgaoId={orgaoId} contato={contato} ultimaAtividade={atividades[0]?.data || null} aoMudar={aoMudarContato} />
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 8, margin: "8px 0 12px" }}>
         {cartoes.map((k) => (
@@ -688,4 +696,63 @@ function Comercial({ orgaoId, oportunidades, atividades }: {
       )}
     </section>
   );
+}
+
+/** Contato de relacionamento (relatório diário do Comercial): a cada N dias,
+ *  mesmo sem oportunidade aberta. Conta do último contato registrado aqui ou
+ *  da última atividade no Follow-up deste cliente, o que for mais recente. */
+function ContatoRelacionamento({ orgaoId, contato, ultimaAtividade, aoMudar }: {
+  orgaoId: string; contato: { cadaDias: number | null; ultimo: string | null }; ultimaAtividade: string | null;
+  aoMudar: (c: { contato_a_cada_dias: number | null; ultimo_contato_em: string | null }) => void;
+}) {
+  const atual = contato.cadaDias == null ? "" : String(contato.cadaDias);
+  const [dias, setDias] = useState(atual);
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState<Msg | null>(null);
+  useEffect(() => { setDias(atual); }, [atual]);
+  const base = [contato.ultimo, ultimaAtividade?.slice(0, 10) || null].filter(Boolean).sort().pop() || null;
+  const proximo = contato.cadaDias ? (base ? somarDiasCliente(base, contato.cadaDias) : hojeSP()) : null;
+  const atrasado = !!proximo && proximo <= hojeSP();
+
+  async function salvar(corpo: Record<string, unknown>, ok: string) {
+    setOcupado(true); setMsg(null);
+    try {
+      const r = await fetch(`/api/orgaos/${orgaoId}/contato`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setMsg({ tipo: "erro", texto: j.erro || "Não foi possível salvar." }); return; }
+      aoMudar({ contato_a_cada_dias: j.orgao?.contato_a_cada_dias ?? null, ultimo_contato_em: j.orgao?.ultimo_contato_em ?? null });
+      setMsg({ tipo: "ok", texto: ok });
+    } finally { setOcupado(false); }
+  }
+
+  return (
+    <div className="item item-col" style={{ alignItems: "stretch", gap: 6, margin: "8px 0" }}>
+      <strong style={{ fontSize: 13 }}>Contato de relacionamento</strong>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
+          Entrar em contato a cada (dias)
+          <input type="number" min={1} max={365} step={1} inputMode="numeric" value={dias} placeholder="Ex.: 30"
+            onChange={(e) => setDias(e.target.value)} style={{ width: 120 }} />
+        </label>
+        <button type="button" className="btn secondary" disabled={ocupado || dias.trim() === atual}
+          onClick={() => salvar({ contatoACadaDias: dias.trim() }, dias.trim() ? "Frequência salva." : "Frequência retirada.")}>
+          Salvar frequência
+        </button>
+        <button type="button" className="btn" disabled={ocupado} onClick={() => salvar({ registrar: true }, "Contato de hoje registrado.")}>
+          Registrar contato hoje
+        </button>
+      </div>
+      <span className="detalhe" style={{ margin: 0, color: atrasado ? "var(--perigo)" : undefined }}>
+        Último contato: {dataBr(base)}
+        {proximo ? ` · próximo: ${dataBr(proximo)}${atrasado ? " (entra nas Tarefas do dia)" : ""}` : " · sem frequência definida"}
+      </span>
+      {msg && <span className="detalhe" style={{ margin: 0, color: msg.tipo === "erro" ? "var(--perigo)" : "var(--sucesso)" }}>{msg.texto}</span>}
+    </div>
+  );
+}
+
+function somarDiasCliente(iso: string, dias: number): string {
+  const d = new Date(iso.slice(0, 10) + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
 }
