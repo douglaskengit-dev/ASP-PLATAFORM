@@ -175,6 +175,8 @@ export interface ResultadoRemocao {
 export async function removerDasEquipesFuturas(opts: {
   usuario: Pick<UsuarioRef, "id" | "nome_completo" | "email">;
   autorId: string;
+  /** O que aconteceu com a pessoa, para o aviso de agendamento sem equipe. */
+  motivo?: "desativado" | "excluido";
 }): Promise<ResultadoRemocao> {
   const admin = getSupabaseAdmin();
   const uid = opts.usuario.id;
@@ -207,7 +209,7 @@ export async function removerDasEquipesFuturas(opts: {
           out.semEquipe += 1;
           semEquipe.push({
             titulo: `Agendamento sem equipe — ${os}`,
-            mensagem: `Agendamento de ${os} ${quando} ficou sem equipe — escale alguém. (${nome} foi desativado.)`,
+            mensagem: `Agendamento de ${os} ${quando} ficou sem equipe — escale alguém. (${nome} foi ${opts.motivo === "excluido" ? "excluído" : "desativado"}.)`,
             link, inspecaoId: a.inspecao_id,
           });
         } else {

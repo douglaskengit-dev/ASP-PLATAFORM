@@ -19,7 +19,7 @@
  * Abas: "Usuários" (esta lista) · "Funções" e "Permissões por função"
  * (AdminFuncoesConteudo.tsx — gp_funcoes). O seletor de Função mostra só as
  * funções ATIVAS (+ a atual de cada usuário, mesmo desativada). */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import Modal from "@/app/components/Modal";
 import { MensagensCampo, ResumoValidacao } from "@/app/components/MensagensCampo";
@@ -174,6 +174,14 @@ export default function AdminUsuariosConteudo() {
   const [autorizado, setAutorizado] = useState<boolean | null>(null);
   const [meuId, setMeuId] = useState<string | null>(null);
   const [usuarios, setUsuarios] = useState<Profile[]>([]);
+  // Sempre a lista mais nova (com o updated_at de cada gravação), para a
+  // versão enviada no PATCH não ser a do render em que o clique começou.
+  const usuariosRef = useRef<Profile[]>([]);
+  usuariosRef.current = usuarios;
+  // Linhas com gravação em andamento: os controles ficam travados até voltar,
+  // para duas alterações seguidas não irem com a mesma versão (409 falso).
+  const [gravando, setGravando] = useState<Record<string, true>>({});
+  const gravandoRef = useRef<Set<string>>(new Set());
   const [acesso, setAcesso] = useState<Record<string, ResumoAcesso>>({});
   /** Último envio de link por usuário (nesta tela). */
   const [envios, setEnvios] = useState<Record<string, EnvioLink & { email: string }>>({});
@@ -347,25 +355,36 @@ export default function AdminUsuariosConteudo() {
 
   /** PATCH de uma linha com a versão lida. Devolve a resposta (ou null). */
   async function patchUsuario(u: Profile, campos: Record<string, unknown>, campoPadrao: string): Promise<any | null> {
+    if (gravandoRef.current.has(u.id)) return null;
+    gravandoRef.current.add(u.id);
+    setGravando((prev) => ({ ...prev, [u.id]: true }));
     setMensagem(null);
+    const atual = usuariosRef.current.find((x) => x.id === u.id) || u;
     try {
       const resp = await fetch(`/api/admin/users/${u.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...campos, versao: u.updated_at }),
+        body: JSON.stringify("registroProfissional" in campos ? campos : { ...campos, versao: atual.updated_at }),
       });
       const dados = await lerJson(resp);
       if (!resp.ok) {
         marcarLinha(u.id, { r: resultadoDaApi(dados, campoPadrao), conflito: !!dados.conflitoVersao });
         return null;
       }
-      if (dados.usuario) setUsuarios((prev) => prev.map((x) => (x.id === u.id ? { ...x, ...dados.usuario } : x)));
+      if (dados.usuario) {
+        const nova = usuariosRef.current.map((x) => (x.id === u.id ? { ...x, ...dados.usuario } : x));
+        usuariosRef.current = nova;
+        setUsuarios(nova);
+      }
       return dados;
     } catch {
       const r = novoResultado();
       addErro(r, campoPadrao, "Sem conexão com o servidor. Tente de novo.");
       marcarLinha(u.id, { r });
       return null;
+    } finally {
+      gravandoRef.current.delete(u.id);
+      setGravando((prev) => { const n = { ...prev }; delete n[u.id]; return n; });
     }
   }
 
@@ -689,6 +708,7 @@ export default function AdminUsuariosConteudo() {
           const statusConvite = textoConvite(ac);
           const nuncaEntrou = !!ac?.loginConhecido && !ac.ultimoLogin;
           const envio = envios[u.id];
+          const ocupado = !!gravando[u.id];
           const explicacao = souEu
             ? "Você não pode mudar o próprio acesso, se desativar nem se excluir — peça a outro administrador."
             : bloqueioPerfil?.erro || travaAtivo?.erro || null;
@@ -728,7 +748,7 @@ export default function AdminUsuariosConteudo() {
                 </div>
                 <div className="field">
                   <label>Área / Acesso</label>
-                  <select value={u.perfil} disabled={!!bloqueioPerfil}
+                  <select value={u.perfil} disabled={!!bloqueioPerfil || ocupado}
                     title={bloqueioPerfil?.erro}
                     onChange={(e) => atualizarUsuario(u, { perfil: e.target.value }, "perfil")}>
                     {PERFIS_ACESSO.map((p) => <option key={p.valor} value={p.valor}>{p.rotulo}</option>)}
@@ -738,7 +758,7 @@ export default function AdminUsuariosConteudo() {
                 </div>
                 <div className="field">
                   <label>Função</label>
-                  <select value={u.funcao || ""} onChange={(e) => atualizarUsuario(u, { funcao: e.target.value || null }, "funcao")}>
+                  <select value={u.funcao || ""} disabled={ocupado} onChange={(e) => atualizarUsuario(u, { funcao: e.target.value || null }, "funcao")}>
                     <option value="">— Não definida —</option>
                     {opcoesFuncao(funcoesCad || [], u.funcao).map((o) => <option key={o.nome} value={o.nome} disabled={o.desativada}>{o.rotulo}</option>)}
                   </select>
@@ -757,7 +777,7 @@ export default function AdminUsuariosConteudo() {
               </div>
               <div style={{ display: "flex", gap: 20, marginTop: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }} title={travaAtivo?.erro}>
-                  <input type="checkbox" checked={u.ativo} disabled={!!travaAtivo}
+                  <input type="checkbox" checked={u.ativo} disabled={!!travaAtivo || ocupado}
                     onChange={(e) => (e.target.checked ? atualizarUsuario(u, { ativo: true }, "ativo") : pedirDesativar(u))} />
                   Ativo
                 </label>
@@ -793,6 +813,7 @@ export default function AdminUsuariosConteudo() {
                   <button type="button" className="btn secondary" onClick={() => carregar()}>Recarregar lista</button>
                 </div>
               )}
+              {ocupado && <p className="detalhe" role="status" style={{ margin: "6px 0 0" }}>Salvando…</p>}
               {estado?.ok && <p className="msg ok" style={{ margin: "6px 0 0" }}>{estado.ok}</p>}
               {envio && (
                 <AvisoEnvio envio={envio} email={envio.email} reenviando={enviandoLink === `${u.id}:${envio.tipo}`}
