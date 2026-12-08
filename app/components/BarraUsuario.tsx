@@ -16,8 +16,7 @@ import HistoricoConteudo from "./HistoricoConteudo";
 import PerfilConteudo from "./PerfilConteudo";
 import AdminUsuariosConteudo from "./AdminUsuariosConteudo";
 import { corPerfil, NOMES_PERFIL, textoAvatarPerfil } from "@/lib/perfil";
-import { hrefDashboard } from "@/lib/asp/dashboard-acesso";
-import { podeUsarCrm } from "@/lib/validacao/crm";
+import { itensDoMenu } from "@/lib/asp/menu";
 import { podeVerPrecificacaoUsuario } from "@/lib/asp/permissoes";
 import { carregarPermissoesFuncao } from "@/lib/asp/funcoes";
 
@@ -196,15 +195,7 @@ export default function BarraUsuario() {
     setModalAberto(id);
   }
 
-  const abas = [
-    { href: hrefDashboard(tipoPerfil), rotulo: "Dashboard" },
-    ...(podeUsarCrm(tipoPerfil) ? [{ href: "/followup", rotulo: "Follow-up" }, { href: "/questionarios", rotulo: "Questionários" }, { href: "/propostas", rotulo: "Propostas" }] : []),
-    { href: "/projetos", rotulo: "Projetos" },
-    { href: "/arquivos", rotulo: "Arquivos" },
-    { href: "/catalogo", rotulo: "Catálogo" },
-    ...(verPrecificacao ? [{ href: "/precificacao", rotulo: "Precificação" }] : []),
-    { href: "/lixeira", rotulo: "Lixeira" },
-  ];
+  const abas = itensDoMenu(tipoPerfil, { verPrecificacao });
 
   const nomeExibido = nome || email;
   const tituloPerfil = `Editar nome, e-mail e senha — ${tipoPerfil ? NOMES_PERFIL[tipoPerfil] : "perfil"}`;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { hrefDashboard } from "@/lib/asp/dashboard-acesso";
 
 // D52: "/" é a página inicial pública (landing) — vem antes do login.
 // /definir-senha (link do convite / redefinição) e /esqueci-senha precisam
@@ -8,7 +9,7 @@ import { updateSession } from "@/lib/supabase/middleware";
 const ROTAS_PUBLICAS = ["/", "/login", "/definir-senha", "/esqueci-senha", "/q"];
 
 export async function middleware(request: NextRequest) {
-  const { supabaseResponse, autenticado, contaInativa } = await updateSession(request);
+  const { supabaseResponse, autenticado, contaInativa, perfil } = await updateSession(request);
 
   const path = request.nextUrl.pathname;
   const rotaPublica = ROTAS_PUBLICAS.some((r) => path === r || (r !== "/" && path.startsWith(r + "/")));
@@ -32,11 +33,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // Logado no /login vai direto ao Dashboard (a landing "/" continua
-  // acessível para qualquer um).
+  // Logado no /login vai direto ao Dashboard do perfil (o Comercial ao
+  // Comercial); a página inicial "/" continua acessível para qualquer um.
   if (autenticado && path === "/login") {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    url.pathname = hrefDashboard(perfil);
     url.search = "";
     return NextResponse.redirect(url);
   }

@@ -55,6 +55,8 @@ O link do convite vale **24 horas** e só pode ser usado uma vez. Se venceu, pe�
 
 **Entrar no dia a dia**: na tela de login, informe e-mail e senha e clique em **Entrar**. O ícone de olho mostra ou esconde a senha.
 
+**Página inicial**: quem já está conectado vê "Olá" com o seu nome, o botão Ir para o Dashboard (o Comercial vai para o Dashboard Comercial) e atalhos só para as áreas que o seu perfil e a sua função podem abrir, com uma linha explicando cada uma (o Comercial tem também Tarefas do dia). Sair encerra a sessão. Se a conta ainda não foi ativada, a página avisa para pedir ao Administrador que libere o acesso. Quem já está conectado e abre a tela de login vai direto para o seu Dashboard.
+
 ### Esqueci minha senha
 
 - Na tela de login, clique em **Esqueci minha senha**.
