@@ -17,7 +17,7 @@ documento ficam para a especificação do módulo.
 | Margem de segurança nos dias | **15%** para todos os serviços (planilhas usavam 30% no costado, 15% na torre e 100% no tanque SCI). |
 | Robô | **Diária de uso de R$ 1.890/dia**, como os outros equipamentos. Não entra mais o investimento inteiro num orçamento (a planilha de costado lançava R$ 170.100). |
 | Negociação | **2%** do preço. |
-| Vários serviços | Uma proposta reúne vários **itens** (serviço × equipamento) de **um local**. Mobilização e integração entram **uma vez só**, como itens próprios. Detalhes na seção 9. |
+| Vários serviços | Uma proposta reúne vários **itens** (serviço × equipamento) de **um local**. Mobilização (com a integração de segurança dentro) entra **uma vez só**, como item próprio. Detalhes na seção 9. |
 | Valores padrão | **Todos editáveis.** Nenhum número desta especificação fica fixo no código: percentuais, diárias, produtividades, vazão, horas/dia, dias de montagem, sobretaxas e dias de inspeção são parâmetros que a Gerência altera na tabela de preços (seção 5). |
 
 ## 2. Fórmula do preço
@@ -203,7 +203,7 @@ o mesmo modelo.
 ```
 Proposta  = cliente + UM local (cidade/UF) + questionário(s) respondido(s)
   ├─ Mobilização / desmobilização   (item próprio, uma vez)
-  ├─ Integração                     (item próprio, uma vez; 0 se não houver)
+  ├─ Integração                     (dentro da mobilização desde 12/2026; 0 se não houver)
   └─ Itens: serviço × equipamento   (ex.: "Limpeza — TQ-111", "UT de fundo — V-172")
         cada item: dias (seção 4), custos, preço, margem, obrigatório ou opcional
 ```
