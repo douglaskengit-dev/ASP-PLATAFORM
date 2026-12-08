@@ -186,7 +186,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   // esforço: sem as tabelas/colunas novas, a tela só perde os avisos.
   const rels = (relatorios.data || []) as any[];
   const idsPessoas = Array.from(new Set([...rels.flatMap((r) =>
-    [r.enviado_por, r.aprovado_por, r.avaliado_por, r.assinado_por]), (inspecao as any)?.encerrada_por].filter(Boolean))) as string[];
+    [r.enviado_por, r.aprovado_por, r.avaliado_por, r.assinado_por, r.enviado_cliente_por, r.enviado_impressao_por]), (inspecao as any)?.encerrada_por].filter(Boolean))) as string[];
   const admin = getSupabaseAdmin();
   const [pessoas, vistos, fotos] = await Promise.all([
     idsPessoas.length
