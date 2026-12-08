@@ -32,7 +32,7 @@ const { validarAjustes } = require(path.join(RAIZ, "lib/propostas/ajustes.ts"));
 
 // ('chave', 'grupo', 'rótulo', valor, ...
 const P = {};
-for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql"]) {
+for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql", "20261227100000_asp_diaria_viagem_eng_senior.sql"]) {
   const sql = fs.readFileSync(path.join(RAIZ, "supabase/migrations", f), "utf8");
   for (const m of sql.matchAll(/\('([a-z_]+)',\s*'[a-z_]+',\s*'[^']*',\s*([\d.]+),/g)) P[m[1]] = Number(m[2]);
 }
@@ -170,6 +170,16 @@ test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)",
   assert.deepEqual(validarAjustes(aj, ids).ajustes[id].sedimento, { area: 996.8, alturaCm: 25.49, vazao: 1.2 });
   assert.ok("erro" in validarAjustes({ [id]: { sedimento: { vazao: 0 }, justificativa: "x" } }, ids));
   assert.equal(validarAjustes({ mobilizacao: { sedimento: { area: 1 }, justificativa: "x" } }, ids).ajustes.mobilizacao.sedimento, undefined);
+});
+
+test("engenheiro sênior em viagem tem diária própria (sem ela, a do engenheiro)", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  const linhaSr = (par) => calcularProposta({ parametros: par, questionarios: q, distanciaKm: 100, margemPct: 25, ajustes: {} })
+    .itens.find((i) => i.id === "mobilizacao").custos.find((c) => c.descricao.startsWith("Engenheiro sênior (dia de viagem)"));
+  assert.equal(P.diaria_mob_engenheiro_senior, 1600);
+  assert.equal(linhaSr(P).unitario, 1600);
+  const antigo = { ...P }; delete antigo.diaria_mob_engenheiro_senior;
+  assert.equal(linhaSr(antigo).unitario, P.diaria_mob_engenheiro);
 });
 
 test("integração: dias do questionário entram uma vez, dentro da mobilização", () => {

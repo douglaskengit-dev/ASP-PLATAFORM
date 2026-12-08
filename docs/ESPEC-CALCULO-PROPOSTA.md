@@ -116,7 +116,7 @@ tabela depois não altera propostas já emitidas.
 | | Técnico de operação | 700 – 900 | R$/dia |
 | | Auxiliar de operação | 400 – 700 | R$/dia |
 | | Técnico de VDT (terceiro, c/ impostos) | 1.846,15 | R$/dia |
-| Mobilização | Engenheiro / técnico / auxiliar (dia de viagem) | 900 / 600 / 300 | R$/dia |
+| Mobilização | Engenheiro sênior / engenheiro / técnico / auxiliar (dia de viagem) | 1.600 / 900 / 600 / 300 | R$/dia |
 | Transporte da equipe | Aéreo doméstico (ida e volta) | 1.200 – 1.500 | R$/pessoa |
 | | Translado aeroporto | 200 | R$ |
 | | Aluguel de veículo | 300 – 500 | R$/dia |
