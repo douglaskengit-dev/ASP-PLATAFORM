@@ -3,7 +3,7 @@
 /** Ficha da oportunidade no Follow-up (CRM): situação (etapa, ganha,
  * perdida — a ganha abre o projeto), próxima ação, atividades, versões da
  * proposta, dados e histórico. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Modal from "@/app/components/Modal";
 import Propostas from "./Propostas";
@@ -37,18 +37,29 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
   op: Oportunidade; etapas: EtapaFluxo[]; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; hoje: string; perfil?: string;
   onFechar: () => void; onMudou: () => Promise<void> | void;
 }) {
-  const [erro, setErro] = useState("");
+  /** Resultado da última ação: fica fixo no rodapé da ficha, visível mesmo
+   *  com a ficha rolada (no celular, o topo some da tela). */
+  const [status, setStatus] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  useEffect(() => {
+    if (status?.tipo !== "ok") return;
+    const t = setTimeout(() => setStatus(null), 5000);
+    return () => clearTimeout(t);
+  }, [status]);
   /** Formulário "Fechar ganho" aberto (data do ganho escolhida na ficha). */
   const [ganho, setGanho] = useState<{ data?: string } | null>(null);
   const responsavel = usuarios.find((u) => u.id === op.responsavel_id)?.nome;
 
-  async function acao(fn: () => Promise<string | null>) {
-    setErro(""); setOcupado(true);
+  async function acao(fn: () => Promise<string | null>, ok = "Alteração salva.") {
+    setStatus(null); setOcupado(true);
     try {
       const e = await fn();
-      if (e) setErro(e); else await onMudou();
+      if (e) setStatus({ tipo: "erro", texto: e });
+      else { await onMudou(); setStatus({ tipo: "ok", texto: ok }); }
       return !e;
+    } catch {
+      setStatus({ tipo: "erro", texto: "Não foi possível falar com o servidor. Confira a conexão e tente de novo." });
+      return false;
     } finally { setOcupado(false); }
   }
 
@@ -65,7 +76,6 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
             O Follow-up novo precisa da migração do CRM no Supabase. Até ela rodar, os dados novos da oportunidade não salvam.
           </p>
         )}
-        {erro && <p className={s.erro} role="alert">{erro}</p>}
 
         <Situacao op={op} etapas={etapas} hoje={hoje} perfil={perfil} ocupado={ocupado} acao={acao} onFecharGanho={(d) => setGanho({ data: d })} />
         <ProximaAcao op={op} hoje={hoje} ocupado={ocupado} acao={acao} />
@@ -79,6 +89,14 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
           <FecharGanho op={op} procedimentos={procedimentos} hoje={hoje} dataInicial={ganho.data} perfil={perfil}
             onFechar={() => setGanho(null)}
             onConcluido={async () => { setGanho(null); await onMudou(); }} />
+        )}
+
+        {status && (
+          <div className={`${s.statusFicha} ${status.tipo === "ok" ? s.statusOk : s.statusErro}`}
+            role={status.tipo === "ok" ? "status" : "alert"}>
+            <span>{status.tipo === "ok" ? "✓ " : ""}{status.texto}</span>
+            <button type="button" className={s.statusFechar} onClick={() => setStatus(null)} aria-label="Fechar aviso">✕</button>
+          </div>
         )}
 
         <div className={s.rodapeFicha}>
@@ -95,7 +113,7 @@ export default function OportunidadeModal({ op, etapas, orgaos, usuarios, proced
   );
 }
 
-type Acao = (fn: () => Promise<string | null>) => Promise<boolean>;
+type Acao = (fn: () => Promise<string | null>, ok?: string) => Promise<boolean>;
 
 interface ProjetoCandidato { id: string; codigo: string | null; pedido: string | null; data: string | null; ligadoA: string | null }
 
@@ -141,7 +159,7 @@ function LigarProjeto({ op, ocupado, acao }: { op: Oportunidade; ocupado: boolea
               ))}
             </select>
             <button type="button" className="btn-azul" disabled={ocupado || !escolhido}
-              onClick={() => acao(() => enviar(`/api/processos/${op.id}/projeto`, "PUT", { projetoId: escolhido }))}>
+              onClick={() => acao(() => enviar(`/api/processos/${op.id}/projeto`, "PUT", { projetoId: escolhido }), "Projeto ligado à oportunidade.")}>
               Ligar
             </button>
           </>
@@ -175,7 +193,7 @@ function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
       just = window.prompt(`${regrasReabrir.map((r) => r.texto).join("\n")}\n\nJustificativa para liberar (fica no histórico):`) || "";
       if (!just.trim()) return;
     }
-    acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: "aberta", justificativa: just }));
+    acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: "aberta", justificativa: just }), "Oportunidade reaberta.");
   }
 
   return (
@@ -197,7 +215,7 @@ function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
               <button type="button" className="btn-doc" disabled={ocupado} title="Soltar o vínculo com este projeto (o projeto não é apagado)"
                 onClick={() => {
                   if (!confirm(`Desligar o projeto ${op.projeto?.codigo || ""} desta oportunidade?\n\nO projeto continua existindo.`)) return;
-                  acao(() => enviar(`/api/processos/${op.id}/projeto`, "PUT", { projetoId: null }));
+                  acao(() => enviar(`/api/processos/${op.id}/projeto`, "PUT", { projetoId: null }), "Projeto desligado da oportunidade.");
                 }}>
                 Desligar
               </button>
@@ -227,7 +245,7 @@ function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
               <input type="date" value={data} max={hoje} onChange={(e) => setData(e.target.value)} />
             </label>
             <button type="button" className="btn-azul" disabled={ocupado || etapa === op.etapa || !data || !podeSeguir(regrasEtapa, perfil, justificativa)}
-              onClick={() => acao(() => enviar(`/api/processos/${op.id}/etapa`, "POST", { etapa, dataAutenticacao: data, justificativa }))}>
+              onClick={() => acao(() => enviar(`/api/processos/${op.id}/etapa`, "POST", { etapa, dataAutenticacao: data, justificativa }), "Etapa atualizada.")}>
               Mover
             </button>
           </div>
@@ -268,13 +286,13 @@ function Situacao({ op, etapas, hoje, perfil, ocupado, acao, onFecharGanho }: {
                     </button>
                     <button type="button" className="btn-doc" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa)}
                       title="Marca como ganha sem criar o projeto agora (dá para abrir depois pela ficha)"
-                      onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, justificativa }))}>
+                      onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, justificativa }), "Resultado registrado.")}>
                       Só marcar como ganha
                     </button>
                   </>
                 ) : (
                   <button type="button" className="btn-azul" disabled={ocupado || !podeSeguir(regrasModo, perfil, justificativa)}
-                    onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, motivo, detalhe, justificativa }))}>
+                    onClick={() => acao(() => enviar(`/api/processos/${op.id}/resultado`, "POST", { resultado: modo, data, motivo, detalhe, justificativa }), "Resultado registrado.")}>
                     Confirmar {modo === "ganha" ? "ganho" : "perda"}
                   </button>
                 )}
@@ -316,12 +334,12 @@ function ProximaAcao({ op, hoje, ocupado, acao }: { op: Oportunidade; hoje: stri
       </div>
       <div className={s.linhaForm}>
         <button type="button" className="btn-azul" disabled={ocupado || !mudou}
-          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { proximaAcao: texto, proximaAcaoEm: data }))}>
+          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { proximaAcao: texto, proximaAcaoEm: data }), "Próxima ação salva.")}>
           Salvar próxima ação
         </button>
         {op.proxima_acao && (
           <button type="button" className="btn-doc" disabled={ocupado} title="Tira a próxima ação; registre o que foi feito em Atividades"
-            onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { proximaAcao: "", proximaAcaoEm: "" }))}>
+            onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { proximaAcao: "", proximaAcaoEm: "" }), "Próxima ação concluída.")}>
             Concluída
           </button>
         )}
@@ -349,12 +367,12 @@ function FrequenciaContato({ op, ocupado, acao }: { op: Oportunidade; ocupado: b
             onChange={(e) => setDias(e.target.value)} />
         </label>
         <button type="button" className="btn-azul" disabled={ocupado || !mudou}
-          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: dias.trim() }))}>
+          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: dias.trim() }), "Frequência de contato salva.")}>
           Salvar frequência
         </button>
         {atual && (
           <button type="button" className="btn-doc" disabled={ocupado}
-            onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: "" }))}>
+            onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", { contatoACadaDias: "" }), "Frequência de contato removida.")}>
             Tirar
           </button>
         )}
@@ -455,17 +473,24 @@ function Atividades({ op, hoje }: { op: Oportunidade; hoje: string }) {
 function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
   op: Oportunidade; orgaos: Orgao[]; usuarios: Usuario[]; procedimentos: Procedimento[]; ocupado: boolean; acao: Acao;
 }) {
-  const inicial = useCallback(() => ({
+  // Base do formulário só com os campos dele: recarregar a ficha por outro
+  // motivo (próxima ação, atividade, proposta) não apaga o que está sendo
+  // digitado aqui.
+  const base = useMemo(() => ({
     titulo: op.titulo, procedimentoId: op.procedimento_id || "", orgaoId: op.orgao?.id || "", contatoId: op.contato_id || "", valor: valorParaCampo(op.valor),
     origem: op.origem || "", responsavelId: op.responsavel_id || "", previsaoFechamento: op.previsao_fechamento || "",
     // "pct" = percentual próprio (campo probabilidade).
     temperatura: op.probabilidade != null ? "pct" : op.temperatura || "",
     probabilidade: op.probabilidade != null ? String(op.probabilidade).replace(".", ",") : "",
     observacaoTemperatura: "",
-  }), [op]);
-  const [f, setF] = useState(inicial);
+  }), [op.titulo, op.procedimento_id, op.orgao?.id, op.contato_id, op.valor, op.origem, op.responsavel_id, op.previsao_fechamento, op.temperatura, op.probabilidade]);
+  const inicial = useCallback(() => base, [base]);
+  const [f, setF] = useState(base);
+  /** Há edição não salva: enquanto houver, a base nova não sobrescreve o formulário. */
+  const [sujo, setSujo] = useState(false);
   const [contatos, setContatos] = useState<Contato[]>([]);
-  useEffect(() => { setF(inicial()); }, [inicial]);
+  useEffect(() => { if (!sujo) setF(base); }, [base, sujo]);
+  const editar = (fn: (v: typeof base) => typeof base) => { setSujo(true); setF(fn); };
   useEffect(() => {
     if (!f.orgaoId) { setContatos([]); return; }
     let vivo = true;
@@ -473,7 +498,7 @@ function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
     return () => { vivo = false; };
   }, [f.orgaoId]);
   const muda = (k: keyof ReturnType<typeof inicial>) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setF((v) => ({ ...v, [k]: e.target.value, ...(k === "orgaoId" ? { contatoId: "" } : {}) }));
+    editar((v) => ({ ...v, [k]: e.target.value, ...(k === "orgaoId" ? { contatoId: "" } : {}) }));
   const mudou = JSON.stringify(f) !== JSON.stringify(inicial());
   const contato = contatos.find((c) => c.id === f.contatoId);
   const auto = temperaturaAutomatica({ etapa: op.etapa, propostaSituacao: op.proposta_situacao });
@@ -504,7 +529,7 @@ function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
       <h3>Dados da oportunidade</h3>
       <div className={s.gradeForm}>
         <CampoTitulo procedimentos={procedimentos} procedimentoId={f.procedimentoId} titulo={f.titulo}
-          onChange={(t) => setF((v) => ({ ...v, ...t }))} />
+          onChange={(t) => editar((v) => ({ ...v, ...t }))} />
         <label className={s.campo}>
           <span>Cliente *</span>
           <select value={f.orgaoId} onChange={muda("orgaoId")}>
@@ -561,7 +586,7 @@ function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
           <label className={s.campo} style={{ gridColumn: "1 / -1" }}>
             <span>Observação da temperatura</span>
             <textarea rows={2} value={f.observacaoTemperatura} maxLength={TAM_OBS_TEMPERATURA}
-              onChange={(e) => setF((v) => ({ ...v, observacaoTemperatura: e.target.value }))}
+              onChange={(e) => editar((v) => ({ ...v, observacaoTemperatura: e.target.value }))}
               placeholder="Por que esta temperatura? Ex.: aprovação verbal do diretor; assinatura prevista para a próxima semana" />
             <small className="detalhe">Fica no histórico abaixo, com a data. Dá para registrar só a observação, sem trocar a temperatura.</small>
           </label>
@@ -572,8 +597,10 @@ function Dados({ op, orgaos, usuarios, procedimentos, ocupado, acao }: {
       </div>
       <div className={s.linhaForm}>
         <button type="button" className="btn-azul" disabled={ocupado || !mudou}
-          onClick={() => acao(() => enviar(`/api/processos/${op.id}`, "PATCH", corpo()))}>Salvar dados</button>
-        {mudou && <button type="button" className="btn-doc" onClick={() => setF(inicial())}>Desfazer</button>}
+          onClick={async () => {
+            if (await acao(() => enviar(`/api/processos/${op.id}`, "PATCH", corpo()), "Dados da oportunidade salvos.")) setSujo(false);
+          }}>Salvar dados</button>
+        {mudou && <button type="button" className="btn-doc" onClick={() => { setSujo(false); setF(base); }}>Desfazer</button>}
         {!mudou && op.origem && <span className="detalhe">Origem: {rotuloOrigem(op.origem)}</span>}
       </div>
     </section>

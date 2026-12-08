@@ -105,6 +105,14 @@ details.bloco > summary { cursor: pointer; }
 .timelineTexto { margin: 2px 0 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .historico { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
 .rodapeFicha { display: flex; justify-content: flex-end; }
+/* Resultado da última ação da ficha: preso ao pé da área rolável. */
+.statusFicha {
+  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-radius: var(--raio-sm, 8px); padding: 8px 6px 8px 12px; font-size: 14px; box-shadow: var(--sombra-3);
+}
+.statusOk { background: var(--sucesso-bg); color: var(--sucesso); }
+.statusErro { background: var(--perigo-bg); color: var(--perigo); }
+.statusFechar { background: none; border: none; color: inherit; cursor: pointer; min-width: 36px; min-height: 36px; font-size: 14px; }
 
 @media (max-width: 760px) {
   .resumo { grid-template-columns: repeat(2, minmax(0, 1fr)); }

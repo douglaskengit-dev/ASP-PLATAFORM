@@ -3,13 +3,18 @@
 /** Modal genérico (D18) — usado por Órgãos, Histórico, Perfil e Administração
  * a partir do header, sem sair da tela atual. Fecha com Esc, clique fora ou
  * o botão de fechar. */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 // D38: contador global de modais abertos — com dois modais empilhados
 // (ex.: "Cadastrar órgão" por cima de "Abrir novo processo"), o scroll do
 // body só pode voltar quando o ÚLTIMO deles fechar, senão fechar o de cima
 // destrava o scroll com o de baixo ainda aberto.
 let modaisAbertos = 0;
+
+// Pilha dos modais abertos: o Esc fecha só o do topo (antes, com dois
+// empilhados, um Esc fechava os dois e o que estava por baixo perdia o
+// que estava sendo digitado).
+const pilha: symbol[] = [];
 
 export default function Modal({
   titulo,
@@ -18,6 +23,7 @@ export default function Modal({
   zIndex = 100,
   largo = false,
   semPadding = false,
+  bloqueado = false,
 }: {
   titulo: string;
   onFechar: () => void;
@@ -32,23 +38,37 @@ export default function Modal({
   /** Remove o padding interno — usado quando o filho (ex.: iframe) já
    * preenche a área sozinho, sem margem em volta. */
   semPadding?: boolean;
+  /** Enquanto true, Esc e clique fora não fecham (ex.: operação em andamento). */
+  bloqueado?: boolean;
 }) {
+  const id = useRef<symbol>(Symbol("modal"));
+  const fechar = useRef(onFechar);
+  const travado = useRef(bloqueado);
+  fechar.current = onFechar;
+  travado.current = bloqueado;
+
   useEffect(() => {
+    const meu = id.current;
+    pilha.push(meu);
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onFechar();
+      if (e.key !== "Escape" || pilha[pilha.length - 1] !== meu) return;
+      e.stopPropagation();
+      if (!travado.current) fechar.current();
     }
     document.addEventListener("keydown", onKey);
     modaisAbertos += 1;
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
+      const i = pilha.lastIndexOf(meu);
+      if (i >= 0) pilha.splice(i, 1);
       modaisAbertos = Math.max(0, modaisAbertos - 1);
       if (modaisAbertos === 0) document.body.style.overflow = "";
     };
-  }, [onFechar]);
+  }, []);
 
   return (
-    <div onClick={onFechar} style={{ zIndex }} className="modal-overlay">
+    <div onClick={() => { if (!bloqueado) onFechar(); }} style={{ zIndex }} className="modal-overlay">
       <div
         onClick={(e) => e.stopPropagation()}
         className={`modal-caixa${largo ? " largo" : ""}`}
@@ -58,7 +78,7 @@ export default function Modal({
       >
         <div className="modal-cabeca">
           <strong className="modal-titulo">{titulo}</strong>
-          <button type="button" onClick={onFechar} title="Fechar" aria-label="Fechar" className="modal-fechar">
+          <button type="button" onClick={onFechar} disabled={bloqueado} title="Fechar" aria-label="Fechar" className="modal-fechar">
             <span aria-hidden="true">✕</span>
           </button>
         </div>

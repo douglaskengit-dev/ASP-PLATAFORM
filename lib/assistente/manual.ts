@@ -141,6 +141,7 @@ O Follow-up é o quadro de vendas: cada card é uma oportunidade com um cliente.
 ### A ficha da oportunidade
 
 - **Ficha**: toque no card para ver e editar valor, origem, responsável, contato, previsão de fechamento, a próxima ação, as atividades, as versões da proposta e o histórico.
+- **Salvar na ficha**: depois de cada ação (salvar dados, próxima ação, frequência, mudar a etapa ou o resultado), a confirmação ou o erro aparece numa faixa no pé da ficha, visível mesmo com a ficha rolada. O que você digita em Dados da oportunidade fica no formulário até Salvar dados ou Desfazer, mesmo que a ficha se atualize por outra ação. Com duas janelas abertas (por exemplo, Fechar ganho sobre a ficha), Esc fecha só a de cima; enquanto o ganho está sendo gravado, a janela Fechar ganho não fecha.
 - **Próxima ação**: o que fazer e quando. No dia, o responsável recebe um aviso. O topo mostra quantas estão atrasadas e quantas oportunidades estão sem próxima ação.
 - **Atividades**: registre cada contato (ligação, e-mail, WhatsApp, reunião, visita ou anotação). Elas formam a linha do tempo da oportunidade e aparecem também na ficha do cliente.
 - **Frequência de contato**: em Entrar em contato a cada (dias), na ficha, defina de quantos em quantos dias falar com o cliente sobre esta oportunidade. A contagem parte da última atividade registrada (ou da criação da oportunidade). Vencido o prazo, ela entra em Entrar em contato nas Tarefas do dia; registrar uma atividade zera a contagem. Tirar remove a frequência.

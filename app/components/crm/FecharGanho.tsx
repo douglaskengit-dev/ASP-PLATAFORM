@@ -321,7 +321,7 @@ export default function FecharGanho({ op, procedimentos, hoje, dataInicial, perf
   const nAcriar = aCriar.length;
 
   return (
-    <Modal titulo={`${titulo} — ${op.titulo}`} onFechar={() => { if (!travado) (comecou ? onConcluido(feitos.projetoId || null) : onFechar()); }} largo zIndex={120}>
+    <Modal titulo={`${titulo} — ${op.titulo}`} onFechar={() => { if (!travado) (comecou ? onConcluido(feitos.projetoId || null) : onFechar()); }} bloqueado={travado} largo zIndex={120}>
       <div className={s.ficha}>
         <p className={s.fichaSub}>
           {op.orgao?.razao_social || "Sem cliente"} · cria o projeto, {usarPlano ? `${nAcriar} OS${nAcriar === 1 ? "" : "s"}` : "a OS"} e os agendamentos da inspeção e da execução. A equipe escalada é avisada como em qualquer agendamento; equipamentos e checklist a Operação completa na OS.
