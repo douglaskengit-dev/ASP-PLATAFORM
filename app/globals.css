@@ -797,6 +797,13 @@ a.item:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Administração de usuários: linha-resumo (nome, e-mail, selos) + Editar. */
+.usuario-resumo { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.usuario-resumo-texto { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.usuario-resumo-texto .detalhe { overflow-wrap:anywhere; }
+.usuario-chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:2px; }
+.usuario-resumo + div { margin-top:10px; padding-top:10px; border-top:1px solid var(--borda); }
+
 .fu-topo { position:relative; padding-right:64px; width:100%; }
 .fu-icones { position:absolute; top:0; right:0; display:flex; align-items:center; gap:2px; }
 .fu-icone-btn { background:none; border:none; cursor:pointer; padding:6px; border-radius:var(--raio);
