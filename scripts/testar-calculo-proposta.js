@@ -437,6 +437,75 @@ test("envio só de aprovada; encerrada não muda; validade e datas", () => {
   assert.equal(fluxo.somarDias("2026-12-20", 30), "2027-01-19");
 });
 
+test("edição item a item: linhas de custo, preço final e texto do item", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  const base = servicos(proposta(q))[0];
+  const hotel = base.custos.find((c) => c.descricao.startsWith("Hotel"));
+  assert.ok(hotel.chave, "linha calculada tem chave");
+  // Linha de custo: novo valor unitário; o total do item muda só pela diferença.
+  const aj = { [base.id]: { custos: { [hotel.chave]: { unitario: hotel.unitario + 100 } }, justificativa: "hotel mais caro na região" } };
+  const it = servicos(proposta(q, { ajustes: aj }))[0];
+  const h2 = it.custos.find((c) => c.chave === hotel.chave);
+  assert.deepEqual(h2.calculada, { qtd: hotel.qtd, unitario: hotel.unitario });
+  perto(it.custo, base.custo + 100 * hotel.qtd);
+  assert.equal(it.ajustado, true);
+  // Chave que não existe mais é ignorada.
+  perto(servicos(proposta(q, { ajustes: { [base.id]: { custos: { "estadia|Não existe": { qtd: 9 } }, justificativa: "x" } } }))[0].custo, base.custo);
+  // Preço final digitado: a margem é a que resulta dele (abaixo do mínimo vai para a Gerência).
+  const caro = servicos(proposta(q, { ajustes: { [base.id]: { preco: 100000, justificativa: "preço fechado" } } }))[0];
+  assert.equal(caro.preco, 100000);
+  assert.equal(caro.precoInformado, true);
+  perto(caro.precoCalculado, base.preco);
+  const pcts = (P.pct_impostos + P.pct_comissao + P.pct_negociacao) / 100;
+  perto(caro.margemPct, Math.round((1 - pcts - caro.custo / 100000) * 10000) / 100);
+  const barato = proposta(q, { ajustes: { [base.id]: { preco: base.custo, justificativa: "concorrência" } } });
+  assert.equal(barato.totais.abaixoMinimo, true);
+  // Texto do item: título e descrição no documento do cliente.
+  const t = proposta(q, { ajustes: { [base.id]: { titulo: "Inspeção do costado", descricao: "com relatório fotográfico" } } });
+  const ti = servicos(t)[0];
+  assert.deepEqual([ti.titulo, ti.tituloCalculado, ti.descricao, ti.ajustado], ["Inspeção do costado", base.titulo, "com relatório fotográfico", false]);
+  // Validação: justificativa para linha e preço; texto não precisa.
+  const ids = new Set(proposta(q).itens.map((i) => i.id));
+  assert.ok("erro" in validarAjustes({ [base.id]: { preco: 5000 } }, ids));
+  assert.ok("erro" in validarAjustes({ [base.id]: { custos: { [hotel.chave]: { qtd: 1 } } } }, ids));
+  assert.ok("erro" in validarAjustes({ [base.id]: { preco: -1, justificativa: "x" } }, ids));
+  assert.equal(validarAjustes({ [base.id]: { titulo: " Novo " } }, ids).ajustes[base.id].titulo, "Novo");
+  // Linha da mobilização também é editável.
+  const mob = proposta(q).itens.find((i) => i.id === "mobilizacao");
+  const l = mob.custos.find((c) => c.chave);
+  const mob2 = proposta(q, { ajustes: { mobilizacao: { custos: { [l.chave]: { qtd: 0 } }, justificativa: "sem" } } }).itens.find((i) => i.id === "mobilizacao");
+  perto(mob2.custo, mob.custo - l.total);
+});
+
+test("item manual: título, dias, equipe e custos do Comercial; entra no total e na mobilização", () => {
+  const q = [{ id: "q", tipo: "costado", respostas: { faces: ["costado"], equipamentos: [{ tag: "A", diametro: "10", altura: "10" }] } }];
+  const sem = proposta(q);
+  const aj = { "manual:abc": { manual: { titulo: "Pintura do teto", dias: 3 }, equipe: { tecnico: 2 }, extras: [{ descricao: "Tinta", valor: 1500 }] } };
+  const r = proposta(q, { ajustes: aj });
+  const m = r.itens.find((i) => i.id === "manual:abc");
+  assert.deepEqual([m.tipo, m.manual, m.titulo, m.dias, m.equipe.tecnico, m.equipe.engenheiro], ["servico", true, "Pintura do teto", 3, 2, 0]);
+  assert.ok(m.custos.some((c) => c.descricao.startsWith("Técnico")) && m.custos.some((c) => c.descricao === "Tinta"));
+  // A equipe do item manual entra na equipe que viaja (2 técnicos): mobilização sobe.
+  const mobDe = (x) => x.itens.find((i) => i.id === "mobilizacao");
+  assert.ok(mobDe(r).custo > mobDe(sem).custo);
+  perto(r.totais.preco, servicos(sem).reduce((s, i) => s + i.preco, 0) + mobDe(r).preco + m.preco, 1);
+  assert.ok(r.totais.prazoDias >= sem.totais.prazoDias + 3);
+  // Validação: aceito sem justificativa e sem estar entre os itens calculados; título e dias obrigatórios.
+  const ids = new Set(sem.itens.map((i) => i.id));
+  const v = validarAjustes(aj, ids);
+  assert.deepEqual(v.ajustes["manual:abc"].manual, { titulo: "Pintura do teto", dias: 3 });
+  assert.ok("erro" in validarAjustes({ "manual:x": { manual: { titulo: "", dias: 1 } } }, ids));
+  assert.ok("erro" in validarAjustes({ "manual:x": { manual: { titulo: "A", dias: -1 } } }, ids));
+  assert.equal(validarAjustes({ "manual:../x": { manual: { titulo: "A", dias: 1 } } }, ids).ajustes["manual:../x"], undefined);
+  // Opcional e removido valem como em qualquer item.
+  assert.equal(proposta(q, { ajustes: { "manual:abc": { ...aj["manual:abc"], opcional: true } } }).totais.preco, sem.totais.preco);
+  // Com uma mobilização por fase, o item manual não tira a opção e vai para a fase escolhida.
+  const t = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
+  const rf = proposta(t, { ajustes: { mobilizacao: { fretes: { porFase: true } }, "manual:z": { manual: { titulo: "Extra", dias: 1, fase: 2 }, equipe: { auxiliar: 1 } } } });
+  assert.equal(rf.porFase, true);
+  assert.equal(rf.itens.find((i) => i.id === "manual:z").fase, 2);
+});
+
 test("documento: sem removidos, opcionais à parte", () => {
   const { itensDoDocumento } = require(path.join(RAIZ, "lib/propostas/documento.tsx"));
   const r = { itens: [{ id: "a", removido: false, opcional: false }, { id: "b", removido: true, opcional: false }, { id: "c", removido: false, opcional: true }] };
