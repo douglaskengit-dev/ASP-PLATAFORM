@@ -28,9 +28,12 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
   if (bruto == null) return { ajustes: {} };
   if (typeof bruto !== "object" || Array.isArray(bruto)) return { erro: "Ajustes inválidos." };
   bruto = integracaoNaMobilizacao(bruto as Record<string, unknown>, idsValidos);
+  // A mobilização da Fase 2 só existe quando o Comercial escolhe uma por fase:
+  // vale sempre que a proposta tem mobilização (o cálculo ignora se não couber).
+  const ids = idsValidos.has("mobilizacao") ? new Set([...Array.from(idsValidos), "mobilizacao_f2"]) : idsValidos;
   const out: Ajustes = {};
   for (const [id, v] of Object.entries(bruto as Record<string, unknown>)) {
-    if (!idsValidos.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
+    if (!ids.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
     if (!v || typeof v !== "object") continue;
     const a = v as Record<string, unknown>;
     const r: AjusteItem = {};
@@ -83,8 +86,8 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
       }
       if (Object.keys(s).length) r.sedimento = s;
     }
-    // Fretes: só na mobilização (R$ total; 0 = não há).
-    if (id === "mobilizacao" && a.fretes && typeof a.fretes === "object" && !Array.isArray(a.fretes)) {
+    // Fretes: só nas mobilizações (R$ total; 0 = não há).
+    if ((id === "mobilizacao" || id === "mobilizacao_f2") && a.fretes && typeof a.fretes === "object" && !Array.isArray(a.fretes)) {
       const f: Fretes = {};
       for (const { chave, rotulo } of FRETES) {
         const n = (a.fretes as Record<string, unknown>)[chave];
@@ -92,11 +95,14 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
         if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e8) return { erro: `${rotulo}: informe um valor em R$ (0 se não houver).` };
         f[chave] = Math.round(n * 100) / 100;
       }
-      const nMob = (a.fretes as Record<string, unknown>).mobilizacoes;
-      if (nMob != null) {
-        if (typeof nMob !== "number" || !Number.isInteger(nMob) || nMob < 1 || nMob > LIMITE_MOBILIZACOES)
+      if (id === "mobilizacao") {
+        // Uma mobilização por fase (o antigo "nº de mobilizações" > 1 vira isso).
+        const porFase = (a.fretes as Record<string, unknown>).porFase;
+        if (porFase != null && typeof porFase !== "boolean") return { erro: "Mobilização por fase inválida." };
+        const nMob = (a.fretes as Record<string, unknown>).mobilizacoes;
+        if (nMob != null && (typeof nMob !== "number" || !Number.isInteger(nMob) || nMob < 1 || nMob > LIMITE_MOBILIZACOES))
           return { erro: `Nº de mobilizações: de 1 a ${LIMITE_MOBILIZACOES}.` };
-        if (nMob > 1) f.mobilizacoes = nMob;
+        if (porFase === true || (porFase == null && typeof nMob === "number" && nMob > 1)) f.porFase = true;
       }
       if (Object.keys(f).length) r.fretes = f;
     }

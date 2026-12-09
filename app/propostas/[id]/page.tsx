@@ -11,7 +11,7 @@ import { formatarMoeda } from "@/lib/extenso";
 import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
-  calcularProposta, FRETES, FUNCOES, LIMITE_MOBILIZACOES, mobilizacoesDe, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
+  calcularProposta, FRETES, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
   type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, LIMITES_SEDIMENTO, validarAjustes } from "@/lib/propostas/ajustes";
@@ -116,16 +116,17 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setSujo(true); setOk(null);
   };
 
-  /** Frete da proposta (fica no ajuste da mobilização; null = não informado). */
-  const mudarFrete = (k: ChaveFrete | "mobilizacoes", n: number | null) => {
+  /** Frete de uma mobilização (fica no ajuste dela; null = não informado).
+   *  "porFase" (só na "mobilizacao"): uma mobilização por fase. */
+  const mudarFrete = (itemId: string, k: ChaveFrete | "porFase", n: number | null) => {
     setAjustes((a) => {
-      const mob: AjusteItem = { ...(a.mobilizacao || {}) };
+      const mob: AjusteItem = { ...(a[itemId] || {}) };
       const f: Fretes = { ...(mob.fretes || {}) };
-      if (k === "mobilizacoes") { if (n != null && n > 1) f.mobilizacoes = n; else delete f.mobilizacoes; }
+      if (k === "porFase") { delete f.mobilizacoes; if (n) f.porFase = true; else delete f.porFase; }
       else if (n != null) f[k] = n; else delete f[k];
       if (Object.keys(f).length) mob.fretes = f; else delete mob.fretes;
       const out = { ...a };
-      if (Object.keys(mob).length) out.mobilizacao = mob; else delete out.mobilizacao;
+      if (Object.keys(mob).length) out[itemId] = mob; else delete out[itemId];
       return out;
     });
     setSujo(true); setOk(null);
@@ -282,24 +283,27 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         <div className="card" style={{ borderLeft: res.fretesPendentes.length ? "4px solid var(--pendente)" : undefined }}>
           <h2 style={{ fontSize: 15, margin: "0 0 4px" }}>Mobilização e fretes desta proposta</h2>
           <p className="detalhe" style={{ margin: "0 0 10px" }}>
-            Fretes: valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da Mobilização, com impostos e margem.
-            Com mais de uma mobilização, os custos da equipe (dias de viagem, transporte da equipe e o frete aéreo, estadia e alimentação) entram
-            uma vez por mobilização; a integração, o frete de caminhão, o munck e a empilhadeira, uma vez só.
-            {res.fretesPendentes.length > 0 && <> Sem os três preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
+            Fretes: valor total em R$ (ida e volta), obrigatório: use 0 quando não houver. Entram no custo da mobilização, com impostos e margem.
+            {res.fretesPendentes.length > 0 && <> Sem todos preenchidos, a proposta não vai para aprovação nem para o cliente.</>}
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
-            {FRETES.map((f) => (
-              <CampoFrete key={`${f.chave}-${carga}`} id={`frete-${f.chave}`} rotulo={f.rotulo} ajuda={f.ajuda} editavel={!!editavel}
-                valor={valorFrete(ajustes.mobilizacao?.fretes, f.chave)} onMudar={(n) => mudarFrete(f.chave, n)} />
-            ))}
-          </div>
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-            <span className="detalhe">Nº de mobilizações</span>
-            <select disabled={!editavel} value={mobilizacoesDe(ajustes.mobilizacao?.fretes)} onChange={(e) => mudarFrete("mobilizacoes", Number(e.target.value))}>
-              {Array.from({ length: LIMITE_MOBILIZACOES }, (_, k) => k + 1).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-            <span className="detalhe">(ex.: 2 = visual e batimetria numa ida, limpeza em outra)</span>
-          </label>
+          {res.podePorFase && (
+            <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "0 0 12px", flexWrap: "wrap" }}>
+              <input type="checkbox" disabled={!editavel} checked={res.porFase} onChange={(e) => mudarFrete("mobilizacao", "porFase", e.target.checked ? 1 : null)} />
+              <span>Uma mobilização por fase</span>
+              <span className="detalhe">(Fase 1: inspeção, com a integração; Fase 2: limpeza. Cada uma com a equipe, os fretes e os dias de viagem da fase.)</span>
+            </label>
+          )}
+          {res.itens.filter((i) => i.tipo === "mobilizacao").map((m) => (
+            <div key={m.id} style={{ marginTop: 8 }}>
+              {res.porFase && <h3 style={{ fontSize: 14, margin: "4px 0 8px" }}>{m.fase === 2 ? "Fase 2 (limpeza)" : "Fase 1 (inspeção)"}{m.opcional ? " · opcional" : ""}</h3>}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+                {FRETES.map((f) => (
+                  <CampoFrete key={`${m.id}-${f.chave}-${carga}`} id={`frete-${m.id}-${f.chave}`} rotulo={f.rotulo} ajuda={f.ajuda} editavel={!!editavel}
+                    valor={valorFrete(ajustes[m.id]?.fretes, f.chave)} onMudar={(n) => mudarFrete(m.id, f.chave, n)} />
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

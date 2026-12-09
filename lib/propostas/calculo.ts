@@ -28,18 +28,22 @@ export interface CustoExtra { descricao: string; valor: number }
  *  Mobilizações: a 1ª cobra tudo; cada uma a mais cobra de novo só a equipe
  *  (dias de viagem, transporte da equipe — inclusive o frete aéreo — e
  *  estadia/alimentação). Frete de caminhão e munck entram uma vez. */
-export interface Fretes { caminhao?: number | null; munck?: number | null; empilhadeira?: number | null; aereo?: number | null; mobilizacoes?: number }
+export interface Fretes {
+  caminhao?: number | null; munck?: number | null; empilhadeira?: number | null; aereo?: number | null;
+  /** Só no ajuste "mobilizacao": uma mobilização por fase (torre e tanque de água). */
+  porFase?: boolean;
+  /** Antigo (nº de mobilizações): mais de 1 = uma por fase. */
+  mobilizacoes?: number;
+}
 export type ChaveFrete = "caminhao" | "munck" | "empilhadeira" | "aereo";
 export const FRETES: { chave: ChaveFrete; rotulo: string; ajuda: string }[] = [
-  { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, ida e volta (uma vez na proposta)" },
-  { chave: "munck", rotulo: "Caminhão munck", ajuda: "Carga/descarga dos equipamentos, ida e volta (uma vez na proposta)" },
-  { chave: "empilhadeira", rotulo: "Empilhadeira", ajuda: "Movimentação dos equipamentos, ida e volta (uma vez na proposta)" },
-  { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, ida e volta (por mobilização)" },
+  { chave: "caminhao", rotulo: "Frete de caminhão", ajuda: "Transporte dos equipamentos, ida e volta" },
+  { chave: "munck", rotulo: "Caminhão munck", ajuda: "Carga/descarga dos equipamentos, ida e volta" },
+  { chave: "empilhadeira", rotulo: "Empilhadeira", ajuda: "Movimentação dos equipamentos, ida e volta" },
+  { chave: "aereo", rotulo: "Frete aéreo", ajuda: "Passagens da equipe, ida e volta" },
 ];
+/** Limite do antigo "nº de mobilizações" (propostas salvas antes das fases). */
 export const LIMITE_MOBILIZACOES = 10;
-/** Número de mobilizações da proposta (1 se não informado). */
-export const mobilizacoesDe = (f: Fretes | undefined) =>
-  typeof f?.mobilizacoes === "number" && Number.isInteger(f.mobilizacoes) && f.mobilizacoes >= 1 ? Math.min(f.mobilizacoes, LIMITE_MOBILIZACOES) : 1;
 /** Valor informado de um frete (null = não informado). */
 export function valorFrete(f: Fretes | undefined, k: ChaveFrete): number | null {
   const v = f?.[k];
@@ -125,6 +129,8 @@ export interface ItemCalculado {
   /** Mobilização: dias de viagem e de integração (o item soma os dois). */
   viagem?: { diasCalculados: number; dias: number };
   integracao?: { diasCalculados: number; dias: number; estimada: boolean };
+  /** Com uma mobilização por fase: 1 = inspeção, 2 = limpeza. */
+  fase?: 1 | 2;
 }
 
 export interface Totais {
@@ -141,6 +147,10 @@ export interface ResultadoCalculo {
   itens: ItemCalculado[]; totais: Totais; avisos: string[]; estimado: boolean;
   /** Rótulos dos fretes ainda não informados (bloqueiam aprovação e envio). */
   fretesPendentes: string[];
+  /** A proposta tem Fase 1 (inspeção) e Fase 2 (limpeza) de torre/tanque de água. */
+  podePorFase: boolean;
+  /** Uma mobilização por fase (itens "mobilizacao" e "mobilizacao_f2"). */
+  porFase: boolean;
 }
 
 // ── Utilidades ────────────────────────────────────────────────────────────────
@@ -556,16 +566,39 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   add(cost, linha("equipamentos", "Bomba de alta pressão (por obra)", 1, "obra", p.custo_bomba_alta_pressao ?? 0));
   add(cost, linha("consumo", "Produtos de limpeza do costado (por obra)", 1, "obra", p.custo_produtos_limpeza ?? 0));
 
-  // 3. Equipe que viaja (mobilização e integração): a maior equipe em
-  //    sequência + as equipes em paralelo, só dos itens obrigatórios. A equipe
-  //    a mais de um item opcional tem a viagem cobrada no próprio item.
-  const obrigatorios = ativos.filter((y) => !y.opcional);
-  const equipeViagem = equipeVazia();
-  for (const x of obrigatorios.filter((y) => !y.paralelo)) for (const f of FUNCOES) equipeViagem[f] = Math.max(equipeViagem[f], x.equipe[f]);
-  for (const x of obrigatorios.filter((y) => y.paralelo)) for (const f of FUNCOES) equipeViagem[f] += x.equipe[f];
-  const nViagem = pessoas(equipeViagem);
+  // 3. Mobilizações. Padrão: uma só para a proposta. Torre e tanque de água
+  //    com inspeção (Fase 1) e limpeza (Fase 2) podem ter uma mobilização por
+  //    fase, cada uma com a equipe, os fretes e os dias de viagem da fase; a
+  //    integração fica na Fase 1. A mobilização da fase acompanha a fase:
+  //    fase toda opcional = mobilização opcional.
+  //    Equipe que viaja: a maior equipe em sequência + as equipes em paralelo,
+  //    dos itens obrigatórios do grupo. A equipe a mais de um item opcional
+  //    tem a viagem cobrada no próprio item.
+  const faseDe = (x: Prep): 1 | 2 | null => {
+    const tipo = qPorId.get(x.b.questionarioId)?.tipo;
+    return tipo === "torre" || tipo === "agua" ? (x.b.servico === "limpeza" ? 2 : 1) : null;
+  };
+  const fasesAtivas = new Set(ativos.map(faseDe));
+  const podePorFase = ativos.length > 0 && !fasesAtivas.has(null) && fasesAtivas.has(1) && fasesAtivas.has(2);
+  const fretes0 = aj.mobilizacao?.fretes;
+  const porFase = podePorFase && (fretes0?.porFase === true || (typeof fretes0?.mobilizacoes === "number" && fretes0.mobilizacoes > 1));
   const fx = faixaMobilizacao(p, ent.distanciaKm);
-  const diasMob = aplicarAjuste(aj.mobilizacao).dias ?? fx.dias;
+  interface Grupo { id: string; fase: 1 | 2 | null; itens: Prep[]; base: Set<Prep>; opcional: boolean; equipe: Equipe; n: number; diasMob: number }
+  const grupoDe = (id: string, fase: 1 | 2 | null, itensG: Prep[]): Grupo => {
+    const obrig = itensG.filter((y) => !y.opcional);
+    // Fase toda opcional (ex.: limpeza revisada após a batimetria): a
+    // mobilização dela vai junto, com a equipe da fase.
+    const opcional = fase != null && porFase && !obrig.length;
+    const base = opcional ? itensG : obrig;
+    const equipe = equipeVazia();
+    for (const x of base.filter((y) => !y.paralelo)) for (const f of FUNCOES) equipe[f] = Math.max(equipe[f], x.equipe[f]);
+    for (const x of base.filter((y) => y.paralelo)) for (const f of FUNCOES) equipe[f] += x.equipe[f];
+    return { id, fase, itens: itensG, base: new Set(base), opcional, equipe, n: pessoas(equipe), diasMob: aplicarAjuste(aj[id]).dias ?? fx.dias };
+  };
+  const grupos: Grupo[] = porFase
+    ? [grupoDe("mobilizacao", 1, ativos.filter((x) => faseDe(x) === 1)), grupoDe("mobilizacao_f2", 2, ativos.filter((x) => faseDe(x) === 2))]
+    : [grupoDe("mobilizacao", null, ativos)];
+  const grupoDoItem = (x: Prep) => grupos.find((g) => g.itens.includes(x)) || grupos[0];
 
   // 4. Itens de serviço com custo e preço.
   const servicos: ItemCalculado[] = preps.map((x) => {
@@ -577,15 +610,16 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custos.push(linha("equipamentos", "Gerador (sem energia no local)", dias, "dia", p.custo_gerador ?? 0));
       custos.push(linha("consumo", `Combustível do gerador (${fmt(p.consumo_gerador ?? 0)} L/dia)`, r2(dias * (p.consumo_gerador ?? 0)), "L", p.custo_combustivel_gerador ?? 0));
     }
-    if (x.opcional && !x.removido) {
+    const g = grupoDoItem(x);
+    if (x.opcional && !x.removido && !g.base.has(x)) {
       const extra = equipeVazia();
-      for (const f of FUNCOES) extra[f] = x.paralelo ? equipe[f] : Math.max(0, equipe[f] - equipeViagem[f]);
+      for (const f of FUNCOES) extra[f] = x.paralelo ? equipe[f] : Math.max(0, equipe[f] - g.equipe[f]);
       const n = pessoas(extra);
-      if (n && diasMob) {
-        custos.push(...custosEquipe(p, extra, diasMob, true));
+      if (n && g.diasMob) {
+        custos.push(...custosEquipe(p, extra, g.diasMob, true));
         custos.push(fx.aereo
           ? linha("transporte", `Aéreo da equipe deste item (${n} pessoa(s))`, n, "pessoa", p.custo_aereo ?? 0)
-          : linha("transporte", "Veículo da equipe deste item (viagem)", veiculos(n) * diasMob, "dia", (p.custo_veiculo ?? 0) + (p.custo_combustivel_viagem ?? 0)));
+          : linha("transporte", "Veículo da equipe deste item (viagem)", veiculos(n) * g.diasMob, "dia", (p.custo_veiculo ?? 0) + (p.custo_combustivel_viagem ?? 0)));
       }
     }
     for (const c of b.consumo || []) custos.push({ ...c, total: r2(c.qtd * c.unitario) });
@@ -601,23 +635,32 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       id: b.id, tipo: "servico", questionarioId: b.questionarioId, servico: b.servico, titulo: b.titulo, equipamento: b.equipamento,
       diasCalculados: b.dias, dias, memoria, avisos: avisosItem, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
       removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota, sedimento: b.sedimento,
+      ...(porFase ? { fase: faseDe(x) ?? undefined } : {}),
     };
   });
 
-  // 5. Mobilização, desmobilização e integração de segurança (um item só).
-  const mobItens: ItemCalculado[] = [];
-  if (ativos.length) {
-    const a = aj.mobilizacao || {};
+  // Integração de segurança: o maior prazo pedido entre os questionários.
+  let dInt = 0, intEstimada = false;
+  for (const q of ent.questionarios) {
+    if (q.respostas?.seg_integracao !== "sim") continue;
+    const n = num(q.respostas.seg_integracao__detalhe) ?? num(String(q.respostas.seg_integracao__detalhe || "").replace(/[^\d,.]/g, ""));
+    if (n == null || n <= 0) { intEstimada = true; dInt = Math.max(dInt, 1); } else dInt = Math.max(dInt, Math.ceil(n));
+  }
+
+  // 5. Mobilização e desmobilização de cada grupo (a primeira com a integração).
+  const fretesPendentes: string[] = [];
+  const mobItens: ItemCalculado[] = grupos.filter((g) => g.itens.length).map((g, gi) => {
+    const a = aj[g.id] || {};
+    const comIntegracao = gi === 0;
     // Propostas salvas antes da integração entrar na mobilização: o ajuste
     // antigo (item "integracao") ainda vale até a proposta ser salva de novo.
-    const legado = aj.integracao || {};
+    const legado = comIntegracao ? aj.integracao || {} : {};
     const { dias: dAj } = aplicarAjuste(a);
     const extras = [...aplicarAjuste(a).extras, ...aplicarAjuste(legado).extras];
-    const dias = diasMob;
-    // Custos da equipe (repetem a cada mobilização).
-    const custos: LinhaCusto[] = [...custosEquipe(p, equipeViagem, dias, true)];
+    const dias = g.diasMob, nViagem = g.n;
+    const prefixo = g.fase ? `Fase ${g.fase}: ` : "";
+    const custos: LinhaCusto[] = [...custosEquipe(p, g.equipe, dias, true)];
     const avisosMob: string[] = [];
-    const nMob = mobilizacoesDe(a.fretes);
     const vAereo = valorFrete(a.fretes, "aereo"), vCaminhao = valorFrete(a.fretes, "caminhao"), vMunck = valorFrete(a.fretes, "munck");
     const vEmpilhadeira = valorFrete(a.fretes, "empilhadeira");
     // Como na planilha (coluna MOB./DESMOB.): nos dias de viagem a equipe tem
@@ -642,54 +685,49 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       custos.push(linha("transporte", `Frete aéreo: passagens da equipe, ida e volta (${nViagem} pessoa(s))`, 1, "viagem", vAereo));
       if (!fx.aereo) avisosMob.push("Frete aéreo informado, mas a distância indica viagem rodoviária (o veículo continua no custo): confira.");
     }
-
-    // Integração de segurança: o maior prazo pedido entre os questionários;
-    // a equipe que viaja fica em campo (diárias, estadia, veículo).
-    let dInt = 0, intEstimada = false;
-    for (const q of ent.questionarios) {
-      if (q.respostas?.seg_integracao !== "sim") continue;
-      const n = num(q.respostas.seg_integracao__detalhe) ?? num(String(q.respostas.seg_integracao__detalhe || "").replace(/[^\d,.]/g, ""));
-      if (n == null || n <= 0) { intEstimada = true; dInt = Math.max(dInt, 1); } else dInt = Math.max(dInt, Math.ceil(n));
+    // Integração: só na primeira mobilização, com a equipe dela em campo.
+    let diAj: number | null = null, diasI = 0;
+    if (comIntegracao) {
+      const diAjNovo = a.diasIntegracao != null && Number.isFinite(a.diasIntegracao) ? Math.max(0, a.diasIntegracao) : null;
+      diAj = diAjNovo ?? aplicarAjuste(legado).dias;
+      diasI = diAj ?? dInt;
+      if (intEstimada) avisosMob.push("Duração da integração não informada: considerado 1 dia.");
+      for (const c of custosCampo(p, g.equipe, diasI)) custos.push({ ...c, descricao: `Integração: ${c.descricao}` });
     }
-    const diAjNovo = a.diasIntegracao != null && Number.isFinite(a.diasIntegracao) ? Math.max(0, a.diasIntegracao) : null;
-    const diAj = diAjNovo ?? aplicarAjuste(legado).dias;
-    const diasI = diAj ?? dInt;
-    if (intEstimada) avisosMob.push("Duração da integração não informada: considerado 1 dia.");
-
-    // Mais de uma mobilização: a equipe viaja de novo (a quantidade multiplica).
-    if (nMob > 1) for (let k = 0; k < custos.length; k++) {
-      const c = custos[k];
-      custos[k] = linha(c.grupo, `${c.descricao} × ${nMob} mobilizações`, r2(c.qtd * nMob), c.unidade, c.unitario);
-    }
-    // Integração: uma vez na proposta (como na planilha), com a equipe em campo.
-    for (const c of custosCampo(p, equipeViagem, diasI)) custos.push({ ...c, descricao: `Integração: ${c.descricao}` });
-    // Transporte dos equipamentos: uma vez na proposta.
+    // Transporte dos equipamentos.
     if (vCaminhao) custos.push(linha("transporte", "Frete de caminhão (equipamentos, ida e volta)", 1, "viagem", vCaminhao));
     if (vMunck) custos.push(linha("equipamentos", "Caminhão munck (ida e volta)", 1, "viagem", vMunck));
     if (vEmpilhadeira) custos.push(linha("equipamentos", "Empilhadeira (ida e volta)", 1, "viagem", vEmpilhadeira));
-    for (const f of FRETES) if (valorFrete(a.fretes, f.chave) == null) avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
+    for (const f of FRETES) if (valorFrete(a.fretes, f.chave) == null) {
+      avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
+      fretesPendentes.push(`${prefixo}${f.rotulo}`);
+    }
     for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
     const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
     const { custo, preco } = precificar(p, custos, margemPct);
-    const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`,
-      dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe os dias se for preciso)",
-      nMob > 1
-        ? `${nMob} mobilizações: custos da equipe (dias de viagem, transporte, estadia e alimentação) × ${nMob}; integração, caminhão, munck e empilhadeira uma vez`
-        : "Uma mobilização: todos os custos uma vez"];
+    const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`];
+    if (g.fase) memoria.push(`Mobilização da Fase ${g.fase} (${g.fase === 1 ? "inspeção" : "limpeza"}), com a equipe e os fretes da fase${g.opcional ? "; opcional junto com a fase" : ""}`);
+    if (comIntegracao) memoria.push(dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe os dias se for preciso)");
     const just = a.justificativa || legado.justificativa;
     if (dAj != null && dAj !== fx.dias) memoria.push(`Viagem ajustada pelo Comercial para ${fmt(dAj)} dia(s)${just ? `: ${just}` : ""}`);
-    if (diAj != null && diAj !== dInt) memoria.push(`Integração ajustada pelo Comercial para ${fmt(diAj)} dia(s)${just ? `: ${just}` : ""}`);
-    mobItens.push({
-      id: "mobilizacao", tipo: "mobilizacao", titulo: diasI > 0 ? "Mobilização, desmobilização e integração" : "Mobilização e desmobilização",
-      diasCalculados: fx.dias + dInt, dias: dias + diasI, memoria,
-      avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado || intEstimada, opcional: false, paralelo: false,
-      removido: false, robo: false, usaRobo: false, equipe: equipeViagem, equipeCalculada: equipeViagem, custos, custo, margemPct, preco,
+    if (comIntegracao && diAj != null && diAj !== dInt) memoria.push(`Integração ajustada pelo Comercial para ${fmt(diAj)} dia(s)${just ? `: ${just}` : ""}`);
+    const titulo = `${prefixo}${diasI > 0 ? (g.fase ? "mobilização, desmobilização e integração" : "Mobilização, desmobilização e integração") : (g.fase ? "mobilização e desmobilização" : "Mobilização e desmobilização")}`;
+    return {
+      id: g.id, tipo: "mobilizacao", titulo,
+      diasCalculados: fx.dias + (comIntegracao ? dInt : 0), dias: dias + diasI, memoria,
+      avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado || (comIntegracao && intEstimada), opcional: g.opcional, paralelo: false,
+      removido: false, robo: false, usaRobo: false, equipe: g.equipe, equipeCalculada: g.equipe, custos, custo, margemPct, preco,
       ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0,
-      viagem: { diasCalculados: fx.dias, dias }, integracao: { diasCalculados: dInt, dias: diasI, estimada: intEstimada },
-    });
-  }
+      viagem: { diasCalculados: fx.dias, dias },
+      ...(comIntegracao ? { integracao: { diasCalculados: dInt, dias: diasI, estimada: intEstimada } } : {}),
+      ...(g.fase ? { fase: g.fase } : {}),
+    } as ItemCalculado;
+  });
 
-  const itens = [...mobItens, ...servicos];
+  // Ordem: com fases, cada mobilização antes dos serviços da sua fase.
+  const itens = porFase
+    ? [1, 2].flatMap((f) => [...mobItens.filter((m) => m.fase === f), ...servicos.filter((s) => s.fase === f)])
+    : [...mobItens, ...servicos];
   const validos = itens.filter((i) => !i.removido);
   const principais = validos.filter((i) => !i.opcional);
   const soma = (l: ItemCalculado[], k: "custo" | "preco") => r2(l.reduce((s, i) => s + i[k], 0));
@@ -711,8 +749,6 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   if (!servicos.length) avisos.push("Nenhum item de serviço: confira os serviços marcados e a tabela de equipamentos.");
   else if (!principais.some((i) => i.tipo === "servico")) avisos.push("Todos os itens estão opcionais ou removidos: o total principal fica só com mobilização e integração.");
   const estimado = principais.some((i) => i.estimado);
-  const fretesMob = ativos.length ? aj.mobilizacao?.fretes : undefined;
-  const fretesPendentes = ativos.length ? FRETES.filter((f) => valorFrete(fretesMob, f.chave) == null).map((f) => f.rotulo) : [];
   const opcionalAbaixoMinimo = validos.some((i) => i.opcional && i.preco > 0 && i.margemPct < margemMinima - 0.005);
 
   return {
@@ -726,5 +762,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     avisos,
     estimado,
     fretesPendentes,
+    podePorFase,
+    porFase,
   };
 }

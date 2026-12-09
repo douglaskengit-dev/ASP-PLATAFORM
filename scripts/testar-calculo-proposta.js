@@ -125,15 +125,10 @@ test("fretes do Comercial: pendentes até informar; entram na mobilização; aé
   // Uma mobilização: valores ida e volta, uma vez.
   assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 5000);
   assert.equal(mob.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
-  // Duas mobilizações: equipe (dias de viagem, transporte, estadia, frete aéreo) × 2; caminhão e munck uma vez.
-  const dois = mobDe(calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, munck: 800, mobilizacoes: 2 } } } }));
-  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Frete aéreo")).total, 10000);
-  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Frete de caminhão")).total, 3000);
-  assert.equal(dois.custos.find((c) => c.descricao.startsWith("Caminhão munck")).total, 800);
-  const soma = (it, g) => it.custos.filter((c) => c.grupo === g).reduce((s, c) => s + c.total, 0);
-  perto(soma(dois, "equipe"), 2 * soma(mob, "equipe"));
-  perto(soma(dois, "estadia"), 2 * soma(mob, "estadia"));
-  perto(soma(dois, "transporte") - 3000, 2 * (soma(mob, "transporte") - 3000));
+  // Costado não tem fases: o antigo "2 mobilizações" não muda nada.
+  const dois = calcularProposta({ parametros: P, questionarios: q, distanciaKm: 2000, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, mobilizacoes: 2 } } } });
+  assert.deepEqual([dois.podePorFase, dois.porFase, dois.itens.filter((i) => i.tipo === "mobilizacao").length], [false, false, 1]);
+  perto(mobDe(dois).custo, mob.custo);
   assert.ok("erro" in validarAjustes({ mobilizacao: { fretes: { mobilizacoes: 0 } } }, new Set(["mobilizacao"])));
   assert.ok(!mob.custos.some((c) => c.descricao === "Caminhão munck"), "munck 0 não vira linha");
   assert.equal(mob.ajustado, false, "frete não conta como ajuste");
@@ -191,10 +186,59 @@ test("mobilização reproduz a coluna MOB./DESMOB. da planilha 55MG26", () => {
     equipe_limpeza_eng_senior: 1, equipe_limpeza_engenheiro: 1, equipe_limpeza_tecnico: 1, equipe_limpeza_auxiliar: 1, mob_dias_aereo: 2 };
   const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["limpeza"], equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
   const fretes = { caminhao: 40000, munck: 2000, empilhadeira: 1800, aereo: 8000 };
-  const mob = (n) => calcularProposta({ parametros: par, questionarios: q, distanciaKm: 1900, margemPct: 25, ajustes: { mobilizacao: { fretes: { ...fretes, mobilizacoes: n } } } })
-    .itens.find((i) => i.id === "mobilizacao");
-  perto(mob(1).custo, 21180 + 43800);
-  perto(mob(2).custo, 2 * 21180 + 43800); // planilha: 21.180 (visual) + 64.980 (limpeza)
+  const r = calcularProposta({ parametros: par, questionarios: q, distanciaKm: 1900, margemPct: 25, ajustes: { mobilizacao: { fretes } } });
+  perto(r.itens.find((i) => i.id === "mobilizacao").custo, 21180 + 43800);
+  assert.equal(r.podePorFase, false, "só limpeza: uma fase");
+});
+
+test("torre com inspeção e limpeza: uma mobilização por fase, cada uma com equipe e fretes da fase", () => {
+  const par = { ...P, diaria_mob_engenheiro_senior: 1600, diaria_mob_engenheiro: 1000, diaria_mob_tecnico: 600, diaria_mob_auxiliar: 350,
+    custo_translado: 500, custo_veiculo: 500, custo_hotel: 300, custo_comunicacao: 30, custo_refeicao: 180,
+    equipe_limpeza_eng_senior: 1, equipe_limpeza_engenheiro: 1, equipe_limpeza_tecnico: 1, equipe_limpeza_auxiliar: 1, mob_dias_aereo: 2 };
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], seg_integracao: "sim", seg_integracao__detalhe: "2",
+    equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
+  const f1 = { caminhao: 0, munck: 0, empilhadeira: 0, aereo: 8000 };
+  const f2 = { caminhao: 40000, munck: 2000, empilhadeira: 1800, aereo: 8000 };
+  const calc = (aj) => calcularProposta({ parametros: par, questionarios: q, distanciaKm: 1900, margemPct: 25, ajustes: aj });
+  const uma = calc({ mobilizacao: { fretes: f2 } });
+  assert.deepEqual([uma.podePorFase, uma.porFase, uma.itens.filter((i) => i.tipo === "mobilizacao").length], [true, false, 1]);
+  const r = calc({ mobilizacao: { fretes: { ...f1, porFase: true } }, mobilizacao_f2: { fretes: f2 } });
+  assert.equal(r.porFase, true);
+  // Ordem: mobilização da fase antes dos serviços da fase.
+  assert.deepEqual(r.itens.map((i) => i.fase), [1, ...servicos(r).filter((s) => s.fase === 1).map(() => 1), 2, ...servicos(r).filter((s) => s.fase === 2).map(() => 2)]);
+  const m1 = r.itens.find((i) => i.id === "mobilizacao"), m2 = r.itens.find((i) => i.id === "mobilizacao_f2");
+  assert.equal(m1.titulo, "Fase 1: mobilização, desmobilização e integração");
+  assert.equal(m2.titulo, "Fase 2: mobilização e desmobilização");
+  assert.equal(m1.integracao.dias, 2);
+  assert.ok(!m2.custos.some((c) => c.descricao.startsWith("Integração")), "integração só na Fase 1");
+  // Fase 2 = coluna MOB./DESMOB. da planilha com a equipe da limpeza (4 pessoas).
+  perto(m2.custo, 21180 + 43800);
+  assert.ok(!m1.custos.some((c) => c.descricao.startsWith("Frete de caminhão")), "caminhão 0 na Fase 1");
+  assert.deepEqual(r.fretesPendentes, []);
+  // Fretes da Fase 2 pendentes aparecem com o nome da fase.
+  const pend = calc({ mobilizacao: { fretes: { ...f1, porFase: true } } });
+  assert.deepEqual(pend.fretesPendentes, ["Fase 2: Frete de caminhão", "Fase 2: Caminhão munck", "Fase 2: Empilhadeira", "Fase 2: Frete aéreo"]);
+  // Antigo "2 mobilizações" vira uma por fase.
+  assert.equal(calc({ mobilizacao: { fretes: { ...f1, mobilizacoes: 2 } } }).porFase, true);
+  // Validação: mobilizacao_f2 aceita mesmo sem existir no cálculo padrão; porFase só na primeira.
+  const ids = new Set(uma.itens.map((i) => i.id));
+  const v = validarAjustes({ mobilizacao: { fretes: { ...f1, porFase: true } }, mobilizacao_f2: { fretes: f2 } }, ids);
+  assert.deepEqual([v.ajustes.mobilizacao.fretes.porFase, v.ajustes.mobilizacao_f2.fretes.caminhao], [true, 40000]);
+  assert.equal(validarAjustes({ mobilizacao: { fretes: { mobilizacoes: 2 } } }, ids).ajustes.mobilizacao.fretes.porFase, true);
+  // Limpeza opcional: a mobilização da Fase 2 vai junto, opcional.
+  const idLimpeza = servicos(r).find((s) => s.fase === 2).id;
+  const op = calc({ mobilizacao: { fretes: { ...f1, porFase: true } }, mobilizacao_f2: { fretes: f2 }, [idLimpeza]: { opcional: true } });
+  const op2 = op.itens.find((i) => i.id === "mobilizacao_f2");
+  assert.equal(op2.opcional, true);
+  perto(op2.custo, m2.custo);
+  assert.ok(!servicos(op).find((s) => s.id === idLimpeza).custos.some((c) => c.descricao.includes("deste item")), "sem viagem dobrada no item");
+  // Resposta do cliente: só a Fase 1 aceita = sem a mobilização da Fase 2.
+  const so1 = fluxo.resultadoDaResposta(op.itens, servicos(op).filter((s) => s.fase === 1).map((s) => s.id));
+  assert.ok(so1.aceitos.includes("mobilizacao") && !so1.aceitos.includes("mobilizacao_f2"));
+  const ambas = fluxo.resultadoDaResposta(op.itens, servicos(op).map((s) => s.id));
+  assert.ok(ambas.aceitos.includes("mobilizacao_f2"));
+  // Limpeza removida: volta a uma mobilização só.
+  assert.equal(calc({ mobilizacao: { fretes: { ...f1, porFase: true } }, [idLimpeza]: { removido: true } }).porFase, false);
 });
 
 test("integração: dias do questionário entram uma vez, dentro da mobilização", () => {
