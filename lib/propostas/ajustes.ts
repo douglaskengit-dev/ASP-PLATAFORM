@@ -1,9 +1,11 @@
 /** Validação do que o Comercial envia ao salvar a proposta (ajustes por item,
  * distância, margem). Pura: usada na API e na tela. */
-import { FRETES, FUNCOES, LIMITE_MOBILIZACOES, type AjusteItem, type Ajustes, type Equipe, type Fretes, type SedimentoAjuste } from "./calculo";
+import { FRETES, FUNCOES, LIMITE_MANUAIS, LIMITE_MOBILIZACOES, PREFIXO_MANUAL, type AjusteItem, type AjusteLinha, type Ajustes, type Equipe, type Fretes, type SedimentoAjuste } from "./calculo";
 
 export const LIMITE_DIAS = 365;
 export const LIMITE_EXTRAS = 20;
+export const LIMITE_LINHAS = 60;
+const ID_MANUAL = /^manual:[A-Za-z0-9_-]{1,40}$/;
 
 const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
 const numOuNull = (v: unknown): number | null | undefined => {
@@ -15,7 +17,8 @@ const numOuNull = (v: unknown): number | null | undefined => {
 /** Um ajuste muda o cálculo (e por isso exige justificativa)? */
 export const ajusteMudaCalculo = (a: AjusteItem) =>
   a.dias != null || a.diasIntegracao != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
-  || (!!a.sedimento && Object.keys(a.sedimento).length > 0);
+  || (!!a.sedimento && Object.keys(a.sedimento).length > 0)
+  || (!!a.custos && Object.keys(a.custos).length > 0) || a.preco != null;
 
 /** Limites dos dados de sedimento informados pelo Comercial. */
 export const LIMITES_SEDIMENTO: Record<keyof SedimentoAjuste, { rotulo: string; min: number; max: number }> = {
@@ -32,11 +35,23 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
   // vale sempre que a proposta tem mobilização (o cálculo ignora se não couber).
   const ids = idsValidos.has("mobilizacao") ? new Set([...Array.from(idsValidos), "mobilizacao_f2"]) : idsValidos;
   const out: Ajustes = {};
+  let manuais = 0;
   for (const [id, v] of Object.entries(bruto as Record<string, unknown>)) {
-    if (!ids.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
+    const manual = id.startsWith(PREFIXO_MANUAL);
+    if (manual ? !ID_MANUAL.test(id) : !ids.has(id)) continue; // item que deixou de existir (respostas atualizadas): descarta
     if (!v || typeof v !== "object") continue;
     const a = v as Record<string, unknown>;
     const r: AjusteItem = {};
+    // Item incluído à mão: título e dias obrigatórios.
+    if (manual) {
+      const m = a.manual as Record<string, unknown> | undefined;
+      const titulo = typeof m?.titulo === "string" ? m.titulo.trim().slice(0, 200) : "";
+      const dias = m?.dias;
+      if (!titulo) return { erro: "Item manual: informe o título." };
+      if (typeof dias !== "number" || !Number.isFinite(dias) || dias < 0 || dias > LIMITE_DIAS) return { erro: `Item manual "${titulo}": dias de 0 a ${LIMITE_DIAS}.` };
+      if (++manuais > LIMITE_MANUAIS) return { erro: `Até ${LIMITE_MANUAIS} itens manuais por proposta.` };
+      r.manual = { titulo, dias: Math.round(dias * 10) / 10, ...(m?.fase === 2 ? { fase: 2 as const } : {}) };
+    }
     const dias = numOuNull(a.dias);
     if (dias != null) {
       if (dias < 0 || dias > LIMITE_DIAS) return { erro: `Dias devem ficar entre 0 e ${LIMITE_DIAS}.` };
@@ -106,13 +121,41 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
       }
       if (Object.keys(f).length) r.fretes = f;
     }
+    // Linhas de custo editadas (quantidade e valor unitário).
+    if (a.custos && typeof a.custos === "object" && !Array.isArray(a.custos)) {
+      const c: Record<string, AjusteLinha> = {};
+      const entradas = Object.entries(a.custos as Record<string, unknown>);
+      if (entradas.length > LIMITE_LINHAS) return { erro: "Linhas de custo editadas demais." };
+      for (const [chave, l] of entradas) {
+        if (!chave || chave.length > 300 || !l || typeof l !== "object") continue;
+        const e: AjusteLinha = {};
+        for (const k of ["qtd", "unitario"] as const) {
+          const n = (l as Record<string, unknown>)[k];
+          if (n == null) continue;
+          if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 1e8) return { erro: "Linha de custo: quantidade e valor de 0 a 100 milhões." };
+          e[k] = k === "qtd" ? Math.round(n * 10000) / 10000 : Math.round(n * 100) / 100;
+        }
+        if (Object.keys(e).length) c[chave] = e;
+      }
+      if (Object.keys(c).length) r.custos = c;
+    }
+    const preco = numOuNull(a.preco);
+    if (preco != null) {
+      if (preco <= 0 || preco > 1e9) return { erro: "Preço do item: informe um valor maior que zero." };
+      r.preco = Math.round(preco * 100) / 100;
+    }
+    for (const k of ["titulo", "descricao"] as const) {
+      const s = typeof a[k] === "string" ? (a[k] as string).trim().slice(0, k === "titulo" ? 200 : 500) : "";
+      if (s && !manual) r[k] = s;
+      else if (s && k === "descricao") r[k] = s;
+    }
     for (const k of ["opcional", "paralelo", "robo", "removido"] as const) {
       const b = bool(a[k]);
       if (b !== undefined) r[k] = b;
     }
     const just = typeof a.justificativa === "string" ? a.justificativa.trim().slice(0, 500) : "";
     if (just) r.justificativa = just;
-    if (ajusteMudaCalculo(r) && !r.justificativa) return { erro: "Informe a justificativa dos ajustes de dias, equipe, margem, sedimento ou custos extras." };
+    if (!manual && ajusteMudaCalculo(r) && !r.justificativa) return { erro: "Informe a justificativa dos ajustes de dias, equipe, margem, sedimento ou custos extras." };
     if (Object.keys(r).length) out[id] = r;
   }
   return { ajustes: out };

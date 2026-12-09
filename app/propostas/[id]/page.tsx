@@ -11,8 +11,8 @@ import { formatarMoeda } from "@/lib/extenso";
 import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
-  calcularProposta, FRETES, FUNCOES, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
-  type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type Parametros,
+  calcularProposta, FRETES, FUNCOES, PREFIXO_MANUAL, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
+  type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type LinhaCusto, type Parametros,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, LIMITES_SEDIMENTO, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
@@ -113,6 +113,16 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
       if (Object.keys(novo).length) out[id] = novo; else delete out[id];
       return out;
     });
+    setSujo(true); setOk(null);
+  };
+  /** Item incluído à mão: cria (já aberto) ou exclui. */
+  const incluirManual = () => {
+    const id = `${PREFIXO_MANUAL}${Date.now().toString(36)}`;
+    setAjustes((a) => ({ ...a, [id]: { manual: { titulo: "Novo item", dias: 1 } } }));
+    setAberto(id); setSujo(true); setOk(null);
+  };
+  const excluirManual = (id: string) => {
+    setAjustes((a) => { const out = { ...a }; delete out[id]; return out; });
     setSujo(true); setOk(null);
   };
 
@@ -343,10 +353,17 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
             {res.itens.length === 0 && <tr><td colSpan={6} className="vazio" style={{ padding: 16 }}>Nenhum serviço calculado: confira se os questionários têm equipamentos informados.</td></tr>}
             {res.itens.map((i) => (
               <LinhaItem key={i.id} i={i} aceito={p.itens_aceitos ? p.itens_aceitos.includes(i.id) : null} aj={ajustes[i.id] || {}} aberto={aberto === i.id} editavel={!!editavel} margemMinima={t.margemMinima}
+                porFase={res.porFase} onExcluir={i.manual ? () => excluirManual(i.id) : undefined}
                 onAbrir={() => setAberto(aberto === i.id ? null : i.id)} onMudar={(patch) => mudar(i.id, patch)} />
             ))}
           </tbody>
         </table>
+        {editavel && (
+          <p style={{ margin: 0, padding: "10px 12px", borderTop: "1px solid var(--borda)" }}>
+            <button type="button" className="btn-doc" onClick={incluirManual}>+ Incluir item manual</button>
+            <span className="detalhe"> serviço fora do questionário, com título, dias, equipe e custos informados por você</span>
+          </p>
+        )}
       </div>
 
       {editavel && (
@@ -382,19 +399,33 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
   );
 }
 
-function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onMudar }: {
-  i: ItemCalculado; aceito: boolean | null; aj: AjusteItem; aberto: boolean; editavel: boolean; margemMinima: number;
-  onAbrir: () => void; onMudar: (patch: Partial<AjusteItem>) => void;
+function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onAbrir, onMudar, onExcluir }: {
+  i: ItemCalculado; aceito: boolean | null; aj: AjusteItem; aberto: boolean; editavel: boolean; margemMinima: number; porFase: boolean;
+  onAbrir: () => void; onMudar: (patch: Partial<AjusteItem>) => void; onExcluir?: () => void;
 }) {
+  const [editarCustos, setEditarCustos] = useState(false);
   const apagado = i.removido;
   const grupos = Array.from(new Set(i.custos.map((c) => c.grupo))) as GrupoCusto[];
-  const precisaJust = ajusteMudaCalculo(aj) && !aj.justificativa?.trim();
+  const precisaJust = !i.manual && ajusteMudaCalculo(aj) && !aj.justificativa?.trim();
   const num = (s: string) => { const n = lerNumeroDecimal(s); return n == null || Number.isNaN(n) ? null : n; };
   // Igual ao calculado: tira o ajuste daquela função (não conta como ajuste).
   const mudarEquipe = (f: Funcao, n: number) => {
     const eq: Partial<Record<Funcao, number>> = { ...(aj.equipe || {}) };
     if (n === i.equipeCalculada[f]) delete eq[f]; else eq[f] = n;
     onMudar({ equipe: Object.keys(eq).length ? eq : null });
+  };
+  // Linha de custo: igual ao calculado tira a edição daquele campo.
+  const mudarLinha = (c: LinhaCusto, k: "qtd" | "unitario", n: number | null) => {
+    if (!c.chave) return;
+    const calc = c.calculada ?? { qtd: c.qtd, unitario: c.unitario };
+    const l = { ...(aj.custos?.[c.chave] || {}) };
+    if (n == null || n === calc[k]) delete l[k]; else l[k] = n;
+    const cs = { ...(aj.custos || {}) };
+    if (Object.keys(l).length) cs[c.chave] = l; else delete cs[c.chave];
+    onMudar({ custos: Object.keys(cs).length ? cs : undefined });
+  };
+  const mudarManual = (patch: Partial<NonNullable<AjusteItem["manual"]>>) => {
+    if (aj.manual) onMudar({ manual: { ...aj.manual, ...patch } });
   };
   return (
     <>
@@ -411,11 +442,15 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
             {i.robo && <Etiqueta cor="var(--texto-suave)">robô</Etiqueta>}
             {i.estimado && <Etiqueta cor="var(--pendente)">estimado</Etiqueta>}
             {i.ajustado && <Etiqueta cor="var(--texto-suave)">ajustado</Etiqueta>}
+            {i.manual && <Etiqueta cor="var(--primaria)">manual</Etiqueta>}
+            {i.precoInformado && <Etiqueta cor="var(--texto-suave)">preço digitado</Etiqueta>}
             {apagado && <Etiqueta cor="var(--perigo)">removido</Etiqueta>}
             {aceito === true && !apagado && <Etiqueta cor="var(--sucesso)">aceito</Etiqueta>}
             {aceito === false && !apagado && <Etiqueta cor="var(--texto-suave)">não aceito</Etiqueta>}
           </span>
           {i.nota && <span className="detalhe" style={{ display: "block" }}>{i.nota}</span>}
+          {i.descricao && <span className="detalhe" style={{ display: "block" }}>{i.descricao}</span>}
+          {i.tituloCalculado && <span className="detalhe" style={{ display: "block" }}>Calculado: {i.tituloCalculado}</span>}
         </td>
         <td>{i.dias}{i.dias !== i.diasCalculados && <span className="detalhe"> (calc. {i.diasCalculados})</span>}</td>
         <td>{pessoas(i.equipe)}</td>
@@ -432,7 +467,10 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                 <ul style={{ margin: 0, paddingLeft: 18 }}>{i.memoria.map((m, k) => <li key={k}>{m}</li>)}</ul>
                 <p className="detalhe" style={{ margin: "4px 0 0", fontSize: 12 }}>⌈ ⌉ = arredondado para cima · × 1,15 = folga de segurança de 15% nos dias calculados pela produtividade</p>
                 {i.avisos.map((a, k) => <p key={k} className="detalhe" style={{ color: "var(--pendente)", margin: "4px 0 0" }}>⚠ {a}</p>)}
-                <h3 style={{ fontSize: 14, margin: "12px 0 4px" }}>Custos</h3>
+                <h3 style={{ fontSize: 14, margin: "12px 0 4px", display: "flex", gap: 10, alignItems: "center" }}>
+                  Custos
+                  {editavel && <button type="button" className="btn-doc btn-sm" aria-pressed={editarCustos} onClick={() => setEditarCustos(!editarCustos)}>{editarCustos ? "Concluir edição" : "Editar linhas"}</button>}
+                </h3>
                 <table style={{ borderCollapse: "collapse", fontSize: 13, width: "100%" }}>
                   <tbody>
                     {grupos.map((g) => (
@@ -440,8 +478,20 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                         <tr><td colSpan={3} style={{ fontWeight: 700, paddingTop: 6 }}>{ROTULO_GRUPO[g]}</td></tr>
                         {i.custos.filter((c) => c.grupo === g).map((c, k) => (
                           <tr key={`${g}${k}`}>
-                            <td style={{ padding: "1px 8px 1px 0" }}>{c.descricao}</td>
-                            <td className="detalhe" style={{ whiteSpace: "nowrap", padding: "1px 8px" }}>{c.qtd.toLocaleString("pt-BR")} {c.unidade} × {R$(c.unitario)}</td>
+                            <td style={{ padding: "1px 8px 1px 0" }}>
+                              {c.descricao}
+                              {c.calculada && <span className="detalhe" style={{ display: "block", fontSize: 12 }}>editado · calculado {c.calculada.qtd.toLocaleString("pt-BR")} × {R$(c.calculada.unitario)}</span>}
+                            </td>
+                            {editavel && editarCustos && c.chave ? (
+                              <td style={{ whiteSpace: "nowrap", padding: "1px 8px" }}>
+                                <input key={`q${c.qtd}`} defaultValue={campo(c.qtd)} inputMode="decimal" aria-label={`Quantidade: ${c.descricao}`} style={{ width: 70 }}
+                                  onBlur={(e) => mudarLinha(c, "qtd", num(e.target.value))} /> {c.unidade} ×{" "}
+                                <input key={`u${c.unitario}`} defaultValue={campo(c.unitario)} inputMode="decimal" aria-label={`Valor unitário (R$): ${c.descricao}`} style={{ width: 90 }}
+                                  onBlur={(e) => mudarLinha(c, "unitario", num(e.target.value))} />
+                              </td>
+                            ) : (
+                              <td className="detalhe" style={{ whiteSpace: "nowrap", padding: "1px 8px" }}>{c.qtd.toLocaleString("pt-BR")} {c.unidade} × {R$(c.unitario)}</td>
+                            )}
                             <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>{R$(c.total)}</td>
                           </tr>
                         ))}
@@ -453,20 +503,54 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
               {editavel && (
                 <div>
                   <h3 style={{ fontSize: 14, margin: "8px 0 4px" }}>Ajustes</h3>
+                  {i.manual && aj.manual ? (
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 2, flex: "1 1 240px" }}>
+                        <span className="detalhe">Título do item</span>
+                        <input key={`t${aj.manual.titulo}`} defaultValue={aj.manual.titulo} maxLength={200}
+                          onBlur={(e) => { const s = e.target.value.trim(); if (s) mudarManual({ titulo: s }); else e.target.value = aj.manual?.titulo || ""; }} />
+                      </label>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 90 }}>
+                        <span className="detalhe">Dias</span>
+                        <input key={`md${aj.manual.dias}`} defaultValue={campo(aj.manual.dias)} inputMode="decimal"
+                          onBlur={(e) => { const n = num(e.target.value); if (n != null && n >= 0) mudarManual({ dias: n }); else e.target.value = campo(aj.manual?.dias); }} />
+                      </label>
+                      {porFase && (
+                        <label style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                          <span className="detalhe">Fase</span>
+                          <select value={aj.manual.fase === 2 ? 2 : 1} onChange={(e) => mudarManual({ fase: e.target.value === "2" ? 2 : undefined })}>
+                            <option value={1}>Fase 1 (inspeção)</option><option value={2}>Fase 2 (limpeza)</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  ) : (
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 8 }}>
+                      <span className="detalhe">Título no documento do cliente</span>
+                      <input key={`t${aj.titulo ?? ""}`} defaultValue={aj.titulo || ""} placeholder={i.tituloCalculado || i.titulo} maxLength={200}
+                        onBlur={(e) => onMudar({ titulo: e.target.value.trim() || undefined })} />
+                    </label>
+                  )}
+                  <label style={{ display: "flex", flexDirection: "column", gap: 2, marginBottom: 8 }}>
+                    <span className="detalhe">Descrição no documento do cliente (opcional)</span>
+                    <input key={`ds${aj.descricao ?? ""}`} defaultValue={aj.descricao || ""} placeholder="Ex.: inclui relatório fotográfico" maxLength={500}
+                      onBlur={(e) => onMudar({ descricao: e.target.value.trim() || undefined })} />
+                  </label>
                   <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 8 }}>
                     {i.tipo === "servico" && <>
                       <Caixa rotulo="Opcional" v={i.opcional} on={(b) => onMudar({ opcional: b })} />
                       <Caixa rotulo="Em paralelo (2ª equipe)" v={i.paralelo} on={(b) => onMudar({ paralelo: b || undefined })} />
                       {i.usaRobo && <Caixa rotulo="Robô" v={i.robo} on={(b) => onMudar({ robo: b })} />}
-                      <Caixa rotulo="Remover" v={i.removido} on={(b) => onMudar({ removido: b || undefined })} />
+                      {onExcluir ? <button type="button" className="btn-doc btn-sm btn-perigo" onClick={onExcluir}>Excluir item manual</button>
+                        : <Caixa rotulo="Remover" v={i.removido} on={(b) => onMudar({ removido: b || undefined })} />}
                     </>}
                   </div>
                   <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    <label style={{ display: "flex", flexDirection: "column", gap: 2, width: i.viagem ? 110 : 90 }}>
+                    {!i.manual && <label style={{ display: "flex", flexDirection: "column", gap: 2, width: i.viagem ? 110 : 90 }}>
                       <span className="detalhe">{i.viagem ? "Dias de viagem" : "Dias"}</span>
                       <input key={`d${aj.dias ?? ""}`} defaultValue={campo(aj.dias)} placeholder={String(i.viagem ? i.viagem.diasCalculados : i.diasCalculados)} inputMode="decimal"
                         onBlur={(e) => onMudar({ dias: num(e.target.value) })} />
-                    </label>
+                    </label>}
                     {i.integracao && (
                       <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 130 }}>
                         <span className="detalhe">Dias de integração</span>
@@ -476,8 +560,14 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                     )}
                     <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 100 }}>
                       <span className="detalhe">Margem %</span>
-                      <input key={`m${aj.margem ?? ""}`} defaultValue={campo(aj.margem)} placeholder="da proposta" inputMode="decimal"
-                        onBlur={(e) => onMudar({ margem: num(e.target.value) })} />
+                      <input key={`m${aj.margem ?? ""}`} defaultValue={campo(aj.margem)} placeholder={aj.preco != null ? "pelo preço" : "da proposta"} inputMode="decimal"
+                        disabled={aj.preco != null} onBlur={(e) => onMudar({ margem: num(e.target.value) })} />
+                    </label>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 140 }}>
+                      <span className="detalhe">Preço final (R$)</span>
+                      <input key={`p${aj.preco ?? ""}`} defaultValue={campo(aj.preco)} placeholder={i.precoCalculado != null ? campo(i.precoCalculado) : ""} inputMode="decimal"
+                        onBlur={(e) => { const n = num(e.target.value); onMudar({ preco: n != null && n > 0 ? n : null }); }} />
+                      {i.precoInformado && <span className="detalhe" style={{ fontSize: 12, color: i.margemPct < margemMinima ? "var(--perigo)" : undefined }}>margem resultante {pct(i.margemPct)}</span>}
                     </label>
                     {i.tipo === "servico" && FUNCOES.map((f) => (
                       <div key={f} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -495,13 +585,13 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, onAbrir, onM
                   {i.sedimento && <AjusteSedimento i={i} aj={aj} onMudar={onMudar} />}
                   <Extras extras={aj.extras || []} onMudar={(extras) => onMudar({ extras: extras.length ? extras : undefined })} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
-                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, integração, equipe, margem, sedimento e custos extras)" : ""}</span>
+                    <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, integração, equipe, margem, preço, linhas de custo, sedimento e custos extras)" : ""}</span>
                     <input id={`just-${i.id}`} value={aj.justificativa || ""} maxLength={500} aria-invalid={precisaJust || undefined}
                       placeholder="Ex.: altura medida na batimetria; cliente pediu equipe reduzida" onChange={(e) => onMudar({ justificativa: e.target.value || undefined })} />
                   </label>
-                  {Object.keys(aj).some((k) => k !== "fretes") && (
+                  {!i.manual && Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
-                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined })}>
+                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined, custos: undefined, preco: null, titulo: undefined, descricao: undefined })}>
                       Voltar ao calculado
                     </button>
                   )}

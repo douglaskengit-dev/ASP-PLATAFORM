@@ -235,7 +235,8 @@ export function dataPorExtenso(iso: string): { cidadeData: string; mesAno: strin
   return { cidadeData: `Itu, ${String(d).padStart(2, "0")} de ${MESES[m - 1]} de ${a}.`, mesAno: `${MESES[m - 1]}/${a}` };
 }
 
-const descricaoItem = (i: ItemCalculado) => `${i.titulo}${i.equipamento && i.tipo === "servico" ? ` – ${i.equipamento}` : ""}`;
+const descricaoItem = (i: ItemCalculado) =>
+  `${i.titulo}${i.equipamento && i.tipo === "servico" ? ` – ${i.equipamento}` : ""}${i.descricao ? `: ${i.descricao}` : ""}`;
 
 export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const d = e.dados || {};

@@ -80,8 +80,21 @@ export interface AjusteItem {
   diasIntegracao?: number | null;
   /** Só em itens de limpeza de sedimentos. */
   sedimento?: SedimentoAjuste;
+  /** Linhas de custo editadas, pela chave da linha ("grupo|descrição"). */
+  custos?: Record<string, AjusteLinha>;
+  /** Preço de venda digitado (a margem passa a ser a que resulta dele). */
+  preco?: number | null;
+  /** Texto do item no documento do cliente. */
+  titulo?: string;
+  descricao?: string;
+  /** Item incluído à mão pelo Comercial (id "manual:…"). */
+  manual?: ItemManual;
 }
 export type Ajustes = Record<string, AjusteItem>;
+export interface AjusteLinha { qtd?: number | null; unitario?: number | null }
+export interface ItemManual { titulo: string; dias: number; fase?: 1 | 2 }
+export const PREFIXO_MANUAL = "manual:";
+export const LIMITE_MANUAIS = 30;
 
 export interface EntradaCalculo {
   parametros: Parametros;
@@ -95,7 +108,13 @@ export type GrupoCusto = "equipe" | "estadia" | "transporte" | "equipamentos" | 
 export const ROTULO_GRUPO: Record<GrupoCusto, string> = {
   equipe: "Equipe", estadia: "Estadia", transporte: "Transporte", equipamentos: "Equipamentos", consumo: "Consumo", outros: "Outros",
 };
-export interface LinhaCusto { grupo: GrupoCusto; descricao: string; qtd: number; unidade: string; unitario: number; total: number }
+export interface LinhaCusto {
+  grupo: GrupoCusto; descricao: string; qtd: number; unidade: string; unitario: number; total: number;
+  /** Linhas calculadas (não os custos extras): chave para editar. */
+  chave?: string;
+  /** Linha editada pelo Comercial: os valores calculados. */
+  calculada?: { qtd: number; unitario: number };
+}
 
 export interface ItemCalculado {
   id: string;
@@ -131,6 +150,16 @@ export interface ItemCalculado {
   integracao?: { diasCalculados: number; dias: number; estimada: boolean };
   /** Com uma mobilização por fase: 1 = inspeção, 2 = limpeza. */
   fase?: 1 | 2;
+  /** Título calculado (quando o Comercial trocou o texto do item). */
+  tituloCalculado?: string;
+  /** Descrição do item no documento do cliente. */
+  descricao?: string;
+  /** Preço digitado pelo Comercial (margem resultante). */
+  precoInformado?: boolean;
+  /** Preço com a margem da proposta (para comparar com o digitado). */
+  precoCalculado?: number;
+  /** Item incluído à mão. */
+  manual?: boolean;
 }
 
 export interface Totais {
@@ -209,6 +238,7 @@ interface Base {
   consumo?: LinhaCusto[];
   fixos?: ("costado" | "separacao")[];
   sedimento?: SedimentoCalculado;
+  manual?: boolean;
 }
 
 const ROTULO_SERV: Record<string, string> = {
@@ -500,6 +530,51 @@ function precificar(p: Parametros, custos: LinhaCusto[], margemPct: number) {
   return { custo, preco: div > 0 ? r2(custo / div) : 0 };
 }
 
+/** Fecha o custo e o preço de um item: aplica as linhas editadas pelo
+ *  Comercial, soma os custos extras e calcula o preço pela margem — ou, com o
+ *  preço digitado, a margem que resulta dele. */
+function fecharItem(p: Parametros, calculadas: LinhaCusto[], a: AjusteItem, extras: CustoExtra[], margemPadrao: number) {
+  const usadas = new Map<string, number>();
+  let editadas = 0;
+  const custos: LinhaCusto[] = calculadas.map((c) => {
+    const base = `${c.grupo}|${c.descricao}`;
+    const n = (usadas.get(base) || 0) + 1;
+    usadas.set(base, n);
+    const chave = n > 1 ? `${base}#${n}` : base;
+    const e = a.custos?.[chave];
+    const qtd = e?.qtd != null && Number.isFinite(e.qtd) ? Math.max(0, e.qtd) : c.qtd;
+    const unitario = e?.unitario != null && Number.isFinite(e.unitario) ? Math.max(0, e.unitario) : c.unitario;
+    if (qtd === c.qtd && unitario === c.unitario) return { ...c, chave };
+    editadas++;
+    return { ...c, chave, qtd, unitario, total: r2(qtd * unitario), calculada: { qtd: c.qtd, unitario: c.unitario } };
+  });
+  for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
+  const margemCalc = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
+  const calc = precificar(p, custos, margemCalc);
+  const digitado = a.preco != null && Number.isFinite(a.preco) && a.preco > 0 ? r2(a.preco) : null;
+  if (digitado == null) return { custos, custo: calc.custo, preco: calc.preco, margemPct: margemCalc, editadas, precoInformado: false, precoCalculado: calc.preco };
+  // preço = custo / (1 − (impostos + comissão + negociação + margem)/100)
+  // Sem arredondar: a planilha refaz custo / divisor e precisa chegar no preço digitado.
+  const margemPct = (divisorPreco(p, 0) - calc.custo / digitado) * 100;
+  return { custos, custo: calc.custo, preco: digitado, margemPct, editadas, precoInformado: true, precoCalculado: calc.preco };
+}
+
+/** Itens incluídos à mão (ajustes "manual:…"), na ordem em que foram criados. */
+function itensManuais(aj: Ajustes): Base[] {
+  const out: Base[] = [];
+  for (const [id, a] of Object.entries(aj)) {
+    const m = a?.manual;
+    if (!id.startsWith(PREFIXO_MANUAL) || !m || typeof m.titulo !== "string" || !m.titulo.trim()) continue;
+    const dias = typeof m.dias === "number" && Number.isFinite(m.dias) ? Math.max(0, m.dias) : 0;
+    out.push({
+      id, questionarioId: "", servico: "manual", titulo: m.titulo.trim(), equipamento: "", dias,
+      memoria: ["Item incluído pelo Comercial", `${fmt(dias)} dia(s) informado(s)`], avisos: [], estimado: false,
+      equipeTipo: "inspecao", usaRobo: false, roboPadrao: false, manual: true,
+    });
+  }
+  return out;
+}
+
 /** Faixa de mobilização pela distância (seção 3). */
 export function faixaMobilizacao(p: Parametros, km: number | null): { dias: number; aereo: boolean; texto: string; estimado: boolean } {
   const curta = p.mob_km_curta ?? 300, aereo = p.mob_km_aereo ?? 600;
@@ -516,6 +591,12 @@ function aplicarAjuste(a: AjusteItem | undefined) {
   };
 }
 
+function memoriaDoFechamento(f: ReturnType<typeof fecharItem>, memoria: string[], a: AjusteItem) {
+  const just = a.justificativa ? `: ${a.justificativa}` : "";
+  if (f.editadas) memoria.push(`${f.editadas} linha(s) de custo editada(s) pelo Comercial${just}`);
+  if (f.precoInformado) memoria.push(`Preço digitado pelo Comercial (calculado: ${fmt(f.precoCalculado)}); margem resultante ${fmt(f.margemPct)}%${just}`);
+}
+
 /** Calcula a proposta inteira. */
 export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   const p = ent.parametros;
@@ -530,11 +611,13 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     bases.push(...g.itens);
     avisos.push(...g.avisos);
   }
+  bases.push(...itensManuais(aj));
 
   type Prep = { b: Base; a: AjusteItem; equipe: Equipe; equipeCalculada: Equipe; dias: number; ajustado: boolean; opcional: boolean; paralelo: boolean; removido: boolean; robo: boolean };
   const preps: Prep[] = bases.map((b) => {
     const a = aj[b.id] || {};
-    const eq = equipePadrao(p, b.equipeTipo);
+    // Item manual: a equipe é só a informada pelo Comercial.
+    const eq = b.manual ? equipeVazia() : equipePadrao(p, b.equipeTipo);
     if (b.vdt) eq.tecnico_vdt = Math.max(0, Math.round(p.equipe_pig_vdt ?? 2));
     const equipeCalculada = { ...eq };
     let ajEq = false;
@@ -574,12 +657,14 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   //    Equipe que viaja: a maior equipe em sequência + as equipes em paralelo,
   //    dos itens obrigatórios do grupo. A equipe a mais de um item opcional
   //    tem a viagem cobrada no próprio item.
+  //    Item manual: na fase escolhida (Fase 1 se não escolher).
   const faseDe = (x: Prep): 1 | 2 | null => {
+    if (x.b.manual) return x.a.manual?.fase === 2 ? 2 : 1;
     const tipo = qPorId.get(x.b.questionarioId)?.tipo;
     return tipo === "torre" || tipo === "agua" ? (x.b.servico === "limpeza" ? 2 : 1) : null;
   };
-  const fasesAtivas = new Set(ativos.map(faseDe));
-  const podePorFase = ativos.length > 0 && !fasesAtivas.has(null) && fasesAtivas.has(1) && fasesAtivas.has(2);
+  const fasesAtivas = new Set(ativos.filter((x) => !x.b.manual).map(faseDe));
+  const podePorFase = fasesAtivas.size > 0 && !fasesAtivas.has(null) && fasesAtivas.has(1) && fasesAtivas.has(2);
   const fretes0 = aj.mobilizacao?.fretes;
   const porFase = podePorFase && (fretes0?.porFase === true || (typeof fretes0?.mobilizacoes === "number" && fretes0.mobilizacoes > 1));
   const fx = faixaMobilizacao(p, ent.distanciaKm);
@@ -624,17 +709,20 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     }
     for (const c of b.consumo || []) custos.push({ ...c, total: r2(c.qtd * c.unitario) });
     custos.push(...(fixos.get(x) || []));
-    for (const e of aplicarAjuste(a).extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
-    const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
-    const { custo, preco } = precificar(p, custos, margemPct);
+    const f = fecharItem(p, custos, a, aplicarAjuste(a).extras, margemPadrao);
+    const { custo, preco, margemPct } = f;
     const memoria = [...b.memoria, `Total: ${b.dias} dia(s) de serviço`];
     const avisosItem = [...b.avisos];
-    if (divisorPreco(p, margemPct) <= 0.05) avisosItem.push("Margem alta demais para os impostos e comissões atuais: preço impossível.");
+    if (!f.precoInformado && divisorPreco(p, margemPct) <= 0.05) avisosItem.push("Margem alta demais para os impostos e comissões atuais: preço impossível.");
+    if (b.manual && !pessoas(equipe) && !f.custos.length) avisosItem.push("Item manual sem equipe e sem custos: informe a equipe ou os custos extras.");
     if (dias !== b.dias) memoria.push(`Ajustado pelo Comercial para ${fmt(dias)} dia(s)${a.justificativa ? `: ${a.justificativa}` : ""}`);
+    memoriaDoFechamento(f, memoria, a);
     return {
       id: b.id, tipo: "servico", questionarioId: b.questionarioId, servico: b.servico, titulo: b.titulo, equipamento: b.equipamento,
       diasCalculados: b.dias, dias, memoria, avisos: avisosItem, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
-      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos, custo, margemPct, preco, ajustado: x.ajustado, nota: b.nota, sedimento: b.sedimento,
+      removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos: f.custos, custo, margemPct, preco,
+      ajustado: x.ajustado || f.editadas > 0 || f.precoInformado, nota: b.nota, sedimento: b.sedimento,
+      precoInformado: f.precoInformado || undefined, precoCalculado: f.precoCalculado, ...(b.manual ? { manual: true } : {}),
       ...(porFase ? { fase: faseDe(x) ?? undefined } : {}),
     };
   });
@@ -702,22 +790,23 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       avisosMob.push(`Informe o valor de "${f.rotulo}" (0 se não houver).`);
       fretesPendentes.push(`${prefixo}${f.rotulo}`);
     }
-    for (const e of extras) custos.push(linha("outros", e.descricao, 1, "un.", e.valor));
-    const margemPct = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
-    const { custo, preco } = precificar(p, custos, margemPct);
+    const f = fecharItem(p, custos, a, extras, margemPadrao);
+    const { custo, preco, margemPct } = f;
     const memoria = [fx.texto, `Mobilização e desmobilização: ${fmt(fx.dias)} dia(s) de viagem`, `Equipe que viaja: ${nViagem} pessoa(s)`];
     if (g.fase) memoria.push(`Mobilização da Fase ${g.fase} (${g.fase === 1 ? "inspeção" : "limpeza"}), com a equipe e os fretes da fase${g.opcional ? "; opcional junto com a fase" : ""}`);
     if (comIntegracao) memoria.push(dInt ? `Integração de segurança exigida pelo cliente: ${dInt} dia(s)${intEstimada ? " (duração não informada: 1 dia)" : ""}` : "O cliente não exige integração (informe os dias se for preciso)");
     const just = a.justificativa || legado.justificativa;
     if (dAj != null && dAj !== fx.dias) memoria.push(`Viagem ajustada pelo Comercial para ${fmt(dAj)} dia(s)${just ? `: ${just}` : ""}`);
     if (comIntegracao && diAj != null && diAj !== dInt) memoria.push(`Integração ajustada pelo Comercial para ${fmt(diAj)} dia(s)${just ? `: ${just}` : ""}`);
+    memoriaDoFechamento(f, memoria, a);
     const titulo = `${prefixo}${diasI > 0 ? (g.fase ? "mobilização, desmobilização e integração" : "Mobilização, desmobilização e integração") : (g.fase ? "mobilização e desmobilização" : "Mobilização e desmobilização")}`;
     return {
       id: g.id, tipo: "mobilizacao", titulo,
       diasCalculados: fx.dias + (comIntegracao ? dInt : 0), dias: dias + diasI, memoria,
       avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado || (comIntegracao && intEstimada), opcional: g.opcional, paralelo: false,
-      removido: false, robo: false, usaRobo: false, equipe: g.equipe, equipeCalculada: g.equipe, custos, custo, margemPct, preco,
-      ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0,
+      removido: false, robo: false, usaRobo: false, equipe: g.equipe, equipeCalculada: g.equipe, custos: f.custos, custo, margemPct, preco,
+      precoInformado: f.precoInformado || undefined, precoCalculado: f.precoCalculado,
+      ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0 || f.editadas > 0 || f.precoInformado,
       viagem: { diasCalculados: fx.dias, dias },
       ...(comIntegracao ? { integracao: { diasCalculados: dInt, dias: diasI, estimada: intEstimada } } : {}),
       ...(g.fase ? { fase: g.fase } : {}),
@@ -725,9 +814,17 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   });
 
   // Ordem: com fases, cada mobilização antes dos serviços da sua fase.
-  const itens = porFase
+  const ordem = porFase
     ? [1, 2].flatMap((f) => [...mobItens.filter((m) => m.fase === f), ...servicos.filter((s) => s.fase === f)])
     : [...mobItens, ...servicos];
+  // Texto do item trocado pelo Comercial (título e descrição no documento).
+  const itens = ordem.map((i) => {
+    const a = aj[i.id];
+    const titulo = !i.manual && typeof a?.titulo === "string" ? a.titulo.trim() : "";
+    const descricao = typeof a?.descricao === "string" ? a.descricao.trim() : "";
+    if (!titulo && !descricao) return i;
+    return { ...i, ...(titulo && titulo !== i.titulo ? { titulo, tituloCalculado: i.titulo } : {}), ...(descricao ? { descricao } : {}) };
+  });
   const validos = itens.filter((i) => !i.removido);
   const principais = validos.filter((i) => !i.opcional);
   const soma = (l: ItemCalculado[], k: "custo" | "preco") => r2(l.reduce((s, i) => s + i[k], 0));
