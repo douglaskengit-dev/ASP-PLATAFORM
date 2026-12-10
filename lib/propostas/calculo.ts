@@ -72,6 +72,8 @@ export interface AjusteItem {
   robo?: boolean;
   removido?: boolean;
   margem?: number | null;
+  /** Margem do item em R$ (como a linha MARGEM da planilha): preço = (custo + margem) ÷ (1 − impostos − comissão − negociação). Vale mais que a margem em %. */
+  margemValor?: number | null;
   extras?: CustoExtra[];
   justificativa?: string;
   /** Só na mobilização. */
@@ -126,6 +128,10 @@ export interface ItemCalculado {
   titulo: string;
   equipamento?: string;
   diasCalculados: number;
+  /** Dias usados no custo quando diferem do prazo (limpeza: sem arredondar, como na planilha). */
+  diasCusto?: number;
+  /** Margem em R$ informada pelo Comercial. */
+  margemValor?: number;
   dias: number;
   memoria: string[];
   avisos: string[];
@@ -187,6 +193,7 @@ export interface ResultadoCalculo {
 // ── Utilidades ────────────────────────────────────────────────────────────────
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+const r6 = (n: number) => Math.round(n * 1e6) / 1e6;
 const fmt = (n: number, casas = 2) => n.toLocaleString("pt-BR", { maximumFractionDigits: casas });
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const linhasDe = (r: Respostas): Record<string, string>[] =>
@@ -235,6 +242,8 @@ export function horasPorDia(p: Parametros, r: Respostas): { horas: number; texto
 interface Base {
   id: string; questionarioId: string; servico: string; titulo: string; equipamento: string;
   dias: number; memoria: string[]; avisos: string[]; estimado: boolean;
+  /** Dias sem arredondar, usados no custo (limpeza de sedimentos); o prazo usa `dias`. */
+  diasCusto?: number;
   equipeTipo: TipoEquipe; vdt?: boolean; usaRobo: boolean; roboPadrao: boolean; opcional?: boolean; nota?: string;
   /** Custos que dependem só deste item. */
   consumo?: LinhaCusto[];
@@ -263,7 +272,7 @@ const valido = (v: number | null | undefined, min = 0): v is number => typeof v 
 function limpezaSedimentos(
   p: Parametros, r: Respostas, areaQ: number | null, areaTextoQ: string, sedQ: number | null, montagem: number, montagemTexto: string,
   aj?: SedimentoAjuste,
-): { dias: number; memoria: string[]; avisos: string[]; estimado: boolean; consumo: LinhaCusto[]; separacao: boolean; sedimento: SedimentoCalculado } {
+): { dias: number; diasCusto: number; memoria: string[]; avisos: string[]; estimado: boolean; consumo: LinhaCusto[]; separacao: boolean; sedimento: SedimentoCalculado } {
   const memoria: string[] = [], avisos: string[] = [];
   let estimado = false;
   const seg = (p.pct_seguranca_dias ?? 15) / 100;
@@ -279,7 +288,9 @@ function limpezaSedimentos(
   if (sedCm == null) { avisos.push("Altura de sedimentos em branco: considerado 0 (informe a altura)."); estimado = true; }
   const vol = (area ?? 0) * ((sedCm ?? 0) / 100);
   const rend = vazao * horas;
-  const bomb = vol > 0 ? Math.ceil((vol / rend) * (1 + seg)) : 0;
+  // Prazo: dias inteiros (arredondados para cima). Custo: dias sem arredondar, como na planilha.
+  const bombExato = vol > 0 ? (vol / rend) * (1 + seg) : 0;
+  const bomb = Math.ceil(bombExato);
   memoria.push(areaTexto);
   memoria.push(`Volume = ${fmt(area ?? 0)} m² × ${fmt((sedCm ?? 0) / 100, 4)} m = ${fmt(vol)} m³${inf.alturaCm ? ` (altura de ${fmt(sedCm!)} cm informada pelo Comercial; questionário: ${sedQ != null ? `${fmt(sedQ)} cm` : "em branco"})` : ""}`);
   memoria.push(`Rendimento = ${fmt(vazao)} m³/h${inf.vazao ? " (vazão informada pelo Comercial)" : ""} × ${horasTexto} = ${fmt(rend)} m³/dia`);
@@ -290,19 +301,21 @@ function limpezaSedimentos(
   if (separacao && vol > 0) {
     const sob = 1 + (p.pct_sobretaxa_insumos ?? 30) / 100;
     const util = p.cage_bag_util || 0.5;
-    const bags = Math.ceil(vol / util);
-    const litros = bomb * horas * (p.floculante_l_h ?? 0);
-    const kg = bomb * horas * (p.polimero_kg_h ?? 0);
-    consumo.push({ grupo: "consumo", descricao: `Cage bag (⌈${fmt(vol)} ÷ ${fmt(util)}⌉, +${fmt((sob - 1) * 100)}%)`, qtd: bags, unidade: "un.", unitario: r2((p.custo_cage_bag ?? 0) * sob), total: 0 });
-    consumo.push({ grupo: "consumo", descricao: `Floculante (${bomb} d × ${fmt(horas)} h × ${fmt(p.floculante_l_h ?? 0)} L/h, +${fmt((sob - 1) * 100)}%)`, qtd: r2(litros), unidade: "L", unitario: r2((p.custo_floculante ?? 0) * sob), total: 0 });
-    consumo.push({ grupo: "consumo", descricao: `Polímero (${bomb} d × ${fmt(horas)} h × ${fmt(p.polimero_kg_h ?? 0, 4)} kg/h, +${fmt((sob - 1) * 100)}%)`, qtd: r2(kg), unidade: "kg", unitario: r2((p.custo_polimero ?? 0) * sob), total: 0 });
-    memoria.push(`Descarte com separação: ${bags} cage bag(s), ${fmt(litros)} L de floculante, ${fmt(kg, 3)} kg de polímero`);
+    const bags = r6(vol / util);
+    const litros = r6(bombExato * horas * (p.floculante_l_h ?? 0));
+    const kg = r6(bombExato * horas * (p.polimero_kg_h ?? 0));
+    consumo.push({ grupo: "consumo", descricao: `Cage bag (${fmt(vol)} ÷ ${fmt(util)}, +${fmt((sob - 1) * 100)}%)`, qtd: bags, unidade: "un.", unitario: r2((p.custo_cage_bag ?? 0) * sob), total: 0 });
+    consumo.push({ grupo: "consumo", descricao: `Floculante (${fmt(bombExato)} d × ${fmt(horas)} h × ${fmt(p.floculante_l_h ?? 0)} L/h, +${fmt((sob - 1) * 100)}%)`, qtd: litros, unidade: "L", unitario: r2((p.custo_floculante ?? 0) * sob), total: 0 });
+    consumo.push({ grupo: "consumo", descricao: `Polímero (${fmt(bombExato)} d × ${fmt(horas)} h × ${fmt(p.polimero_kg_h ?? 0, 4)} kg/h, +${fmt((sob - 1) * 100)}%)`, qtd: kg, unidade: "kg", unitario: r2((p.custo_polimero ?? 0) * sob), total: 0 });
+    memoria.push(`Descarte com separação: ${fmt(bags)} cage bag(s), ${fmt(litros)} L de floculante, ${fmt(kg, 3)} kg de polímero`);
   }
   const sedimento: SedimentoCalculado = {
     area, alturaCm: sedCm, volume: r2(vol), vazao, horas, diasBombeamento: bomb, informado: inf,
     areaQuestionario: areaQ, alturaQuestionario: sedQ, vazaoPadrao,
   };
-  return { dias: bomb + montagem, memoria, avisos, estimado, consumo, separacao, sedimento };
+  const diasCusto = r6(bombExato + montagem);
+  if (diasCusto !== bomb + montagem) memoria.push(`Custo calculado com ${fmt(diasCusto)} dia(s), sem arredondar (como na planilha); o prazo usa ${bomb + montagem} dia(s)`);
+  return { dias: bomb + montagem, diasCusto, memoria, avisos, estimado, consumo, separacao, sedimento };
 }
 
 function areaFundo(l: Record<string, string>): { area: number | null; texto: string } {
@@ -351,7 +364,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes 
           const lp = limpezaSedimentos(p, r, a.area, a.texto, num(l.sedimentos), p.dias_montagem_tanque ?? 4, "Montagem/desmontagem no tanque", aj[id("limpeza", i)]?.sedimento);
           itens.push({
             ...base("limpeza", i, l, "tanque", "Limpeza de sedimentos"),
-            dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
+            dias: lp.dias, diasCusto: lp.diasCusto, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
             usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [], sedimento: lp.sedimento,
           });
         }
@@ -404,7 +417,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes 
           const depende = s.includes("visual_batimetria");
           itens.push({
             ...base("limpeza", i, l, "torre", "Fase 2: limpeza e separação dos resíduos"),
-            dias: lp.dias, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
+            dias: lp.dias, diasCusto: lp.diasCusto, memoria: lp.memoria, avisos: lp.avisos, estimado: lp.estimado, equipeTipo: "limpeza",
             usaRobo: true, roboPadrao: false, consumo: lp.consumo, fixos: lp.separacao ? ["separacao"] : [], sedimento: lp.sedimento,
             opcional: depende, nota: depende ? "Valor revisado após a batimetria." : undefined,
           });
@@ -554,6 +567,14 @@ function fecharItem(p: Parametros, calculadas: LinhaCusto[], a: AjusteItem, extr
   const margemCalc = a.margem != null && Number.isFinite(a.margem) ? a.margem : margemPadrao;
   const calc = precificar(p, custos, margemCalc);
   const digitado = a.preco != null && Number.isFinite(a.preco) && a.preco > 0 ? r2(a.preco) : null;
+  const mv = digitado == null && a.margemValor != null && Number.isFinite(a.margemValor) && a.margemValor >= 0 ? r2(a.margemValor) : null;
+  if (mv != null) {
+    // Como na planilha: preço = (custo + margem em R$) ÷ (1 − impostos − comissão − negociação).
+    const div0 = divisorPreco(p, 0);
+    const preco = div0 > 0 ? r2((calc.custo + mv) / div0) : 0;
+    const margemPct = preco > 0 ? (div0 - calc.custo / preco) * 100 : 0;
+    return { custos, custo: calc.custo, preco, margemPct, editadas, precoInformado: false, precoCalculado: calc.preco, margemValor: mv };
+  }
   if (digitado == null) return { custos, custo: calc.custo, preco: calc.preco, margemPct: margemCalc, editadas, precoInformado: false, precoCalculado: calc.preco };
   // preço = custo / (1 − (impostos + comissão + negociação + margem)/100)
   // Sem arredondar: a planilha refaz custo / divisor e precisa chegar no preço digitado.
@@ -596,6 +617,7 @@ function aplicarAjuste(a: AjusteItem | undefined) {
 function memoriaDoFechamento(f: ReturnType<typeof fecharItem>, memoria: string[], a: AjusteItem) {
   const just = a.justificativa ? `: ${a.justificativa}` : "";
   if (f.editadas) memoria.push(`${f.editadas} linha(s) de custo editada(s) pelo Comercial${just}`);
+  if (f.margemValor != null) memoria.push(`Margem de ${fmt(f.margemValor)} em R$ informada pelo Comercial: preço = (custo + margem) ÷ ${fmt(f.custo + f.margemValor > 0 ? (f.custo + f.margemValor) / f.preco : 0, 4)}; margem resultante ${fmt(f.margemPct)}%${just}`);
   if (f.precoInformado) memoria.push(`Preço digitado pelo Comercial (calculado: ${fmt(f.precoCalculado)}); margem resultante ${fmt(f.margemPct)}%${just}`);
 }
 
@@ -702,11 +724,13 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   const servicos: ItemCalculado[] = preps.map((x) => {
     const { b, a, equipe, dias } = x;
     const r = resp(x);
-    const custos: LinhaCusto[] = [...custosCampo(p, equipe, dias)];
-    if (x.robo && dias) custos.push(linha("equipamentos", "Robô (diária de uso)", dias, "dia", p.custo_robo ?? 0));
-    if (usaGerador(x) && dias) {
-      custos.push(linha("equipamentos", "Gerador (sem energia no local)", dias, "dia", p.custo_gerador ?? 0));
-      custos.push(linha("consumo", `Combustível do gerador (${fmt(p.consumo_gerador ?? 0)} L/dia)`, r2(dias * (p.consumo_gerador ?? 0)), "L", p.custo_combustivel_gerador ?? 0));
+    // Custo com os dias sem arredondar (limpeza), a não ser que o Comercial tenha mudado os dias.
+    const diasC = dias === b.dias && b.diasCusto != null ? b.diasCusto : dias;
+    const custos: LinhaCusto[] = [...custosCampo(p, equipe, diasC)];
+    if (x.robo && diasC) custos.push(linha("equipamentos", "Robô (diária de uso)", diasC, "dia", p.custo_robo ?? 0));
+    if (usaGerador(x) && diasC) {
+      custos.push(linha("equipamentos", "Gerador (sem energia no local)", diasC, "dia", p.custo_gerador ?? 0));
+      custos.push(linha("consumo", `Combustível do gerador (${fmt(p.consumo_gerador ?? 0)} L/dia)`, r6(diasC * (p.consumo_gerador ?? 0)), "L", p.custo_combustivel_gerador ?? 0));
     }
     const g = grupoDoItem(x);
     if (x.opcional && !x.removido && !g.base.has(x)) {
@@ -736,8 +760,9 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       id: b.id, tipo: "servico", questionarioId: b.questionarioId, servico: b.servico, titulo: b.titulo, equipamento: b.equipamento,
       diasCalculados: b.dias, dias, memoria, avisos: avisosItem, estimado: b.estimado, opcional: x.opcional, paralelo: x.paralelo,
       removido: x.removido, robo: x.robo, usaRobo: b.usaRobo, equipe, equipeCalculada: x.equipeCalculada, custos: f.custos, custo, margemPct, preco,
-      ajustado: x.ajustado || f.editadas > 0 || f.precoInformado, nota: b.nota, sedimento: b.sedimento,
+      ajustado: x.ajustado || f.editadas > 0 || f.precoInformado || f.margemValor != null, nota: b.nota, sedimento: b.sedimento,
       precoInformado: f.precoInformado || undefined, precoCalculado: f.precoCalculado, ...(b.manual ? { manual: true } : {}),
+      ...(diasC !== dias ? { diasCusto: diasC } : {}), ...(f.margemValor != null ? { margemValor: f.margemValor } : {}),
       ...(porFase ? { fase: faseDe(x) ?? undefined } : {}),
     };
   });
@@ -820,8 +845,8 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       diasCalculados: fx.dias + (comIntegracao ? dInt : 0), dias: dias + diasI, memoria,
       avisos: [...(fx.estimado ? ["Informe a distância da base até o local."] : []), ...avisosMob], estimado: fx.estimado || (comIntegracao && intEstimada), opcional: g.opcional, paralelo: false,
       removido: false, robo: false, usaRobo: false, equipe: g.equipe, equipeCalculada: g.equipe, custos: f.custos, custo, margemPct, preco,
-      precoInformado: f.precoInformado || undefined, precoCalculado: f.precoCalculado,
-      ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0 || f.editadas > 0 || f.precoInformado,
+      precoInformado: f.precoInformado || undefined, precoCalculado: f.precoCalculado, ...(f.margemValor != null ? { margemValor: f.margemValor } : {}),
+      ajustado: (dAj != null && dAj !== fx.dias) || (diAj != null && diAj !== dInt) || extras.length > 0 || f.editadas > 0 || f.precoInformado || f.margemValor != null,
       viagem: { diasCalculados: fx.dias, dias },
       ...(comIntegracao ? { integracao: { diasCalculados: dInt, dias: diasI, estimada: intEstimada } } : {}),
       ...(g.fase ? { fase: g.fase } : {}),

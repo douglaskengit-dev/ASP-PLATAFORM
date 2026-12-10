@@ -452,7 +452,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
           {i.descricao && <span className="detalhe" style={{ display: "block" }}>{i.descricao}</span>}
           {i.tituloCalculado && <span className="detalhe" style={{ display: "block" }}>Calculado: {i.tituloCalculado}</span>}
         </td>
-        <td>{i.dias}{i.dias !== i.diasCalculados && <span className="detalhe"> (calc. {i.diasCalculados})</span>}</td>
+        <td>{i.dias}{i.dias !== i.diasCalculados && <span className="detalhe"> (calc. {i.diasCalculados})</span>}{i.diasCusto != null && <span className="detalhe" title="Dias usados no custo, sem arredondar"> (custo {i.diasCusto.toLocaleString("pt-BR", { maximumFractionDigits: 2 })})</span>}</td>
         <td>{pessoas(i.equipe)}</td>
         <td style={{ textAlign: "right" }}>{R$(i.custo)}</td>
         <td style={{ textAlign: "right", fontWeight: 700 }}>{R$(i.preco)}</td>
@@ -560,8 +560,14 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
                     )}
                     <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 100 }}>
                       <span className="detalhe">Margem %</span>
-                      <input key={`m${aj.margem ?? ""}`} defaultValue={campo(aj.margem)} placeholder={aj.preco != null ? "pelo preço" : "da proposta"} inputMode="decimal"
-                        disabled={aj.preco != null} onBlur={(e) => onMudar({ margem: num(e.target.value) })} />
+                      <input key={`m${aj.margem ?? ""}`} defaultValue={campo(aj.margem)} placeholder={aj.preco != null ? "pelo preço" : aj.margemValor != null ? "pela margem em R$" : "da proposta"} inputMode="decimal"
+                        disabled={aj.preco != null || aj.margemValor != null} onBlur={(e) => onMudar({ margem: num(e.target.value) })} />
+                    </label>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 140 }}>
+                      <span className="detalhe">Margem em R$</span>
+                      <input key={`mv${aj.margemValor ?? ""}`} defaultValue={campo(aj.margemValor)} placeholder={aj.preco != null ? "pelo preço" : "como na planilha"} inputMode="decimal"
+                        disabled={aj.preco != null} onBlur={(e) => { const n = num(e.target.value); onMudar({ margemValor: n != null && n >= 0 ? n : null }); }} />
+                      {i.margemValor != null && <span className="detalhe" style={{ fontSize: 12, color: i.margemPct < margemMinima ? "var(--perigo)" : undefined }}>margem resultante {pct(i.margemPct)}</span>}
                     </label>
                     <label style={{ display: "flex", flexDirection: "column", gap: 2, width: 140 }}>
                       <span className="detalhe">Preço final (R$)</span>
@@ -598,7 +604,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
                   </label>
                   {!i.manual && Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
-                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined, custos: undefined, preco: null, titulo: undefined, descricao: undefined, andaime: null })}>
+                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, margemValor: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined, custos: undefined, preco: null, titulo: undefined, descricao: undefined, andaime: null })}>
                       Voltar ao calculado
                     </button>
                   )}
