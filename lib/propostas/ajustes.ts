@@ -101,6 +101,12 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
       }
       if (Object.keys(s).length) r.sedimento = s;
     }
+    // Montagem de andaime (itens de limpeza): dado da obra, sem justificativa.
+    const andaime = numOuNull(a.andaime);
+    if (andaime != null && /:limpeza/.test(id)) {
+      if (andaime < 0 || andaime > 1e8) return { erro: "Montagem de andaime: informe um valor em R$." };
+      if (andaime > 0) r.andaime = Math.round(andaime * 100) / 100;
+    }
     // Fretes: só nas mobilizações (R$ total; 0 = não há).
     if ((id === "mobilizacao" || id === "mobilizacao_f2") && a.fretes && typeof a.fretes === "object" && !Array.isArray(a.fretes)) {
       const f: Fretes = {};

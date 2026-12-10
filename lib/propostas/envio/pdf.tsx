@@ -67,7 +67,11 @@ function Elementos({ els, sec, cont, imgs, titulo }: { els: Elemento[]; sec: num
   const out: any[] = [];
   let i = 0;
   if (titulo) {
-    if (curto(els[0])) { out.push(<View key="t" wrap={false}>{titulo}<Elem e={els[0]} sec={sec} cont={cont} imgs={imgs} /></View>); i = 1; }
+    // Título da seção nunca fica sozinho no pé da página: vai junto com o
+    // primeiro elemento curto, ou com o parágrafo de abertura (e o elemento
+    // curto logo depois dele, como a tabela do stand-by).
+    const n = curto(els[0]) ? 1 : els[0]?.t === "p" ? (curto(els[1]) ? 2 : 1) : 0;
+    if (n) { out.push(<View key="t" wrap={false}>{titulo}{els.slice(0, n).map((e, k) => <Elem key={k} e={e} sec={sec} cont={cont} imgs={imgs} />)}</View>); i = n; }
     else out.push(<View key="t">{titulo}</View>);
   }
   for (; i < els.length; i++) {

@@ -583,6 +583,13 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
                     ))}
                   </div>
                   {i.sedimento && <AjusteSedimento i={i} aj={aj} onMudar={onMudar} />}
+                  {i.tipo === "servico" && /limpeza/.test(i.servico || "") && (
+                    <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8, maxWidth: 220 }}>
+                      <span className="detalhe">Montagem de andaime (R$, 0 se não houver)</span>
+                      <input key={`an${aj.andaime ?? ""}`} defaultValue={campo(aj.andaime)} placeholder="0" inputMode="decimal"
+                        onBlur={(e) => { const n = num(e.target.value); onMudar({ andaime: n != null && n > 0 ? n : null }); }} />
+                    </label>
+                  )}
                   <Extras extras={aj.extras || []} onMudar={(extras) => onMudar({ extras: extras.length ? extras : undefined })} />
                   <label style={{ display: "flex", flexDirection: "column", gap: 2, marginTop: 8 }}>
                     <span className="detalhe" style={{ color: precisaJust ? "var(--perigo)" : undefined }}>Justificativa{precisaJust ? " (obrigatória para dias, integração, equipe, margem, preço, linhas de custo, sedimento e custos extras)" : ""}</span>
@@ -591,7 +598,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
                   </label>
                   {!i.manual && Object.keys(aj).some((k) => k !== "fretes") && (
                     <button type="button" className="btn-doc" style={{ marginTop: 8 }}
-                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined, custos: undefined, preco: null, titulo: undefined, descricao: undefined })}>
+                      onClick={() => onMudar({ dias: null, diasIntegracao: null, margem: null, equipe: null, extras: undefined, sedimento: undefined, justificativa: undefined, opcional: undefined, paralelo: undefined, robo: undefined, removido: undefined, custos: undefined, preco: null, titulo: undefined, descricao: undefined, andaime: null })}>
                       Voltar ao calculado
                     </button>
                   )}
