@@ -439,3 +439,8 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     típicas" na introdução; marcador `{volume}` (volume de sedimentos dos
     itens principais); descarte a 30 m só no tanque de água (torre: 50 m).
     Migração 20261230100000: só grava se a biblioteca já está no banco.
+  - Premissas: "Equipe de trabalho composta por até N profissionais" (maior
+    equipe de um item do cálculo). Torre: 2 sistemas de elevação e poço para
+    a água filtrada; o texto de 1 sistema de elevação vale só para tanque de
+    água. Fornecimentos: marcador `{talhas}` (02 Talhas na torre, 01 Talha no
+    tanque). Migração 20261231100000.
