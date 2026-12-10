@@ -444,3 +444,10 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     a água filtrada; o texto de 1 sistema de elevação vale só para tanque de
     água. Fornecimentos: marcador `{talhas}` (02 Talhas na torre, 01 Talha no
     tanque). Migração 20261231100000.
+  - Tabela de preços no formato da Rev2 (opções mobilização/desmobilização
+    separadas + preço por m³): sem linha de título; cabeçalho "Preço Unitário
+    por unidade de medida"; linha "Valor total do metro cúbico de lodo" (o
+    equipamento só aparece quando há mais de um serviço por m³); a inspeção
+    embutida vira nota abaixo da tabela. Volume no documento em m³ inteiros a
+    partir de 20 m³ (`volumeDoDocumento`): estimativa, total consolidado, bags
+    e o divisor do preço por m³.
