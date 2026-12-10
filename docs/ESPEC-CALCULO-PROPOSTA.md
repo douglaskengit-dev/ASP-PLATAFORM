@@ -468,3 +468,16 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     `anexo:<questionário>/<arquivo>`; o servidor só aceita anexos dos
     questionários da própria proposta e reduz a imagem (máx. 1600 px, JPEG).
     PDF, DWG e HEIC não entram no documento.
+  - Tabela de preços com as cores da 55/MG/26 (dez/2026): cabeçalho azul
+    (0066FF) com letra branca, LC e preço em âmbar (FFC000), total em cinza;
+    linha da estimativa de sedimentos em vermelho e negrito. Stand-by da
+    2ª fase: "2ª Fase – Limpeza Robotizada".
+  - Check list da proposta (dez/2026): em "Dados do documento" o Comercial
+    marca ASP/Cliente em cada tarefa, edita, inclui e tira tarefas e grupos
+    (`documento_dados.checklist`; vazio = check list padrão da biblioteca).
+  - Documentos da ASP (dez/2026): PDF, JPG ou PNG (até 20 MB, 30 páginas)
+    enviado em "Dados do documento" por Comercial, Gerência ou Admin; o
+    servidor guarda cada página como JPEG (storage propostas/documentos/) e a
+    lista em `gp_propostas_config.documentos_asp` (migração
+    20270101100000). Os marcados (`documento_dados.documentosAsp`) saem na
+    seção final "DOCUMENTOS ASP", uma página por página.

@@ -9,6 +9,8 @@ Font.registerHyphenationCallback((palavra) => [palavra]);
 
 const AZUL = "#DAEEF3";
 const CINZA = "#F2F2F2";
+// Tabela de preços (como a 55/MG/26): cabeçalho azul, LC e preço em âmbar, total em cinza.
+const AZUL_PRECO = "#0066FF", AMBAR = "#FFC000", CINZA_TOTAL = "#D9D9D9", VERMELHO = "#E00000";
 const s = StyleSheet.create({
   pagina: { paddingTop: 96, paddingBottom: 70, paddingHorizontal: 42, fontSize: 10, fontFamily: "Helvetica", color: "#000" },
   topo: { position: "absolute", top: 22, left: 30, right: 30, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
@@ -46,10 +48,10 @@ function Rico({ t, style, minPresenceAhead }: { t: string; style?: any; minPrese
   );
 }
 
-function Celula({ larg, children, fundo, alinhar, negrito }: { larg: number | string; children: any; fundo?: string; alinhar?: "left" | "center" | "right"; negrito?: boolean }) {
+function Celula({ larg, children, fundo, alinhar, negrito, cor }: { larg: number | string; children: any; fundo?: string; alinhar?: "left" | "center" | "right"; negrito?: boolean; cor?: string }) {
   return (
     <View style={[s.td, { width: larg as any, backgroundColor: fundo }]}>
-      <Text style={[{ textAlign: alinhar || "left" }, negrito ? s.b : {}]}>{children}</Text>
+      <Text style={[{ textAlign: alinhar || "left" }, negrito ? s.b : {}, cor ? { color: cor } : {}]}>{children}</Text>
     </View>
   );
 }
@@ -86,7 +88,7 @@ function Elementos({ els, sec, cont, imgs, titulo }: { els: Elemento[]; sec: num
 
 function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: number }; imgs: Imgs }) {
   switch (e.t) {
-    case "p": return <Rico t={e.texto} style={s.p} minPresenceAhead={tituloDeLista(e.texto) ? 40 : undefined} />;
+    case "p": return <Rico t={e.texto} style={e.destaque ? [s.p, s.b, { color: VERMELHO, textAlign: "left" }] : s.p} minPresenceAhead={tituloDeLista(e.texto) ? 40 : undefined} />;
     case "lista":
       return <View style={{ marginBottom: 4 }}>{e.itens.map((i, k) => (
         <View key={k} style={s.li} wrap={false}><Text style={s.bullet}>•</Text><Rico t={i} style={s.liTxt} /></View>
@@ -157,6 +159,13 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         {e.legenda ? <Text style={[s.legenda, { marginTop: 4 }]}>{e.legenda}</Text> : null}
       </View>;
     }
+    case "pagina": {
+      const im = imgs.get(e.src);
+      if (!im) return null;
+      let w = 511, h = (w * im.altura) / im.largura;
+      if (h > 612) { h = 612; w = (h * im.largura) / im.altura; }
+      return <View wrap={false} style={{ alignItems: "center", marginBottom: 6 }}><Image src={{ data: im.dados, format: im.formato }} style={{ width: w, height: h }} /></View>;
+    }
     case "check":
       return <View style={s.tab}>
         <View style={s.tr} fixed>
@@ -182,27 +191,27 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
       </View>;
     case "precos":
       return <View style={s.tab}>
-        {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
+        {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>{e.titulo}</Celula></View> : null}
         <View style={s.tr}>
-          <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>Item</Celula>
-          {e.comLc ? <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>LC</Celula> : null}
-          <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`} fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
-          {e.comUnidade ? <Celula larg="14%" fundo={AZUL} alinhar="center" negrito>Unidade de Medida</Celula> : null}
-          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Preço Unitário por unidade de medida" : "Preço do Item"}</Celula>
+          <Celula larg="8%" fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>Item</Celula>
+          {e.comLc ? <Celula larg="8%" fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>LC</Celula> : null}
+          <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`} fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
+          {e.comUnidade ? <Celula larg="14%" fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>Unidade de Medida</Celula> : null}
+          <Celula larg="25%" fundo={AZUL_PRECO} cor="#FFFFFF" alinhar="center" negrito>{e.comUnidade ? "Preço Unitário por unidade de medida" : "Preço do Item"}</Celula>
         </View>
         {e.itens.map((i, k) => (
           <View key={k} style={s.tr} wrap={false}>
             <Celula larg="8%" alinhar="center">{i.n}</Celula>
-            {e.comLc ? <Celula larg="8%" alinhar="center">{i.lc || ""}</Celula> : null}
+            {e.comLc ? <Celula larg="8%" fundo={AMBAR} alinhar="center">{i.lc || ""}</Celula> : null}
             <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`}>{i.descricao}</Celula>
             {e.comUnidade ? <Celula larg="14%" alinhar="center">{i.unidade || ""}</Celula> : null}
-            <Celula larg="25%" alinhar="right">{i.preco}</Celula>
+            <Celula larg="25%" fundo={AMBAR} alinhar="right">{i.preco}</Celula>
           </View>
         ))}
         {e.total ? <View style={s.tr} wrap={false}>
-          <Celula larg="8%">{""}</Celula>
-          <Celula larg="67%" alinhar="right" negrito>{e.rotuloTotal || "Total"}</Celula>
-          <Celula larg="25%" alinhar="right" negrito>{e.total}</Celula>
+          <Celula larg="8%" fundo={CINZA_TOTAL}>{""}</Celula>
+          <Celula larg="67%" fundo={CINZA_TOTAL} alinhar="right" negrito>{e.rotuloTotal || "Total"}</Celula>
+          <Celula larg="25%" fundo={AMBAR} alinhar="right" negrito>{e.total}</Celula>
         </View> : null}
       </View>;
     case "valores":
@@ -299,7 +308,7 @@ function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; l
           const cont = { n: 0 };
           return <View key={k}>
             <Elementos els={sec.elementos} sec={k + 1} cont={cont} imgs={imgs}
-              titulo={<Text style={s.h1} minPresenceAhead={90}>{k + 1}. {sec.titulo}</Text>} />
+              titulo={<Text style={s.h1} minPresenceAhead={90} break={sec.elementos[0]?.t === "pagina"}>{k + 1}. {sec.titulo}</Text>} />
           </View>;
         })}
       </Page>
@@ -311,6 +320,7 @@ function fontes(d: DocumentoProposta): string[] {
   const out = new Set<string>();
   const ver = (e: Elemento) => {
     if (e.t === "imagens") e.itens.forEach((i) => out.add(i.src));
+    if (e.t === "pagina") out.add(e.src);
     if (e.t === "ficha") (e.imagens || []).forEach((i) => out.add(i.src));
   };
   d.carta.elementos.forEach(ver);

@@ -414,6 +414,50 @@ test("Desenho do cliente: anexo do questionário entra no Escopo, depois da tabe
   delete require.cache[alvo];
 });
 
+test("Check list da proposta: o ajuste do Comercial substitui o padrão", () => {
+  const padrao = exemplo([AGUA]).secoes.find((s) => s.titulo === "CHECK LIST DAS ATIVIDADES").elementos;
+  assert.equal(padrao.length, 1);
+  assert.ok(padrao[0].grupos.length > 1, "o padrão vem da biblioteca");
+  const meu = [{ titulo: "Aspectos Gerais", linhas: [{ texto: "Fornecimento de andaime.", asp: false, cliente: true }, { texto: "Emissão do relatório.", asp: true, cliente: false }] }];
+  const doc = exemplo([AGUA], { dados: { checklist: meu } });
+  assert.deepEqual(doc.secoes.find((s) => s.titulo === "CHECK LIST DAS ATIVIDADES").elementos, [{ t: "check", grupos: meu }]);
+  // Lista vazia = padrão.
+  assert.deepEqual(exemplo([AGUA], { dados: { checklist: [] } }).secoes.find((s) => s.titulo === "CHECK LIST DAS ATIVIDADES").elementos, padrao);
+});
+
+test("Documentos da ASP: regras do envio, conversão em páginas e seção no fim (storage simulado)", async () => {
+  const D = require(path.join(RAIZ, "lib/propostas/envio/documentos-asp.ts"));
+  assert.equal(D.regraDoDocumento("Cartao_CNPJ.PDF", 1000).ext, "pdf");
+  assert.equal(D.regraDoDocumento("foto.jpeg", 1000).ext, "jpg");
+  assert.match(D.regraDoDocumento("planilha.xlsx", 1000).erro, /PDF, JPG ou PNG/);
+  assert.match(D.regraDoDocumento("a.pdf", D.MAX_DOCUMENTO_BYTES + 1).erro, /grande/);
+  assert.equal(D.tituloDoArquivo("Cartao_CNPJ.pdf"), "Cartao CNPJ");
+  const pg = `${FOTO_ID}.jpg`;
+  assert.deepEqual(D.normalizarDocumentos([{ id: FOTO_ID, nome: "CNPJ", paginas: [pg, "../x.jpg"], criado_em: "2026" }, { id: "x", nome: "ruim", paginas: [pg] }, { id: FOTO_ID, nome: "sem página", paginas: [] }]),
+    [{ id: FOTO_ID, nome: "CNPJ", paginas: [pg], criado_em: "2026" }]);
+  // Imagem: vira uma página JPEG de no máximo 1600 px; conteúdo que não é PDF nem imagem é recusado.
+  const sharp = require("sharp");
+  const png = await sharp({ create: { width: 2000, height: 2800, channels: 3, background: "#ffffff" } }).png().toBuffer();
+  const conv = await D.paginasDoDocumento(png);
+  assert.equal(conv.paginas.length, 1);
+  assert.equal(conv.paginas[0][0], 0xff);
+  assert.match((await D.paginasDoDocumento(Buffer.from("MZ executável"))).erro, /PDF, JPG ou PNG/);
+
+  const alvo = path.join(RAIZ, "lib/processos/arquivos.ts");
+  const pedidos = [];
+  require.cache[alvo] = { id: alvo, filename: alvo, loaded: true, exports: { baixarArquivo: async (c) => { pedidos.push(c); return conv.paginas[0]; } } };
+  const doc = exemplo([AGUA], { documentosAsp: [{ nome: "CNPJ", paginas: [`doc:${pg}`] }] });
+  const ultima = doc.secoes[doc.secoes.length - 1];
+  assert.equal(ultima.titulo, "DOCUMENTOS ASP");
+  assert.deepEqual(ultima.elementos, [{ t: "pagina", src: `doc:${pg}` }]);
+  const zip = await JSZip.loadAsync(await gerarDocxProposta(doc));
+  assert.ok((await zip.file("word/document.xml").async("string")).includes("DOCUMENTOS ASP"));
+  assert.deepEqual(pedidos, [`propostas/documentos/${pg}`]);
+  assert.equal((await gerarPdfEnvio(doc)).subarray(0, 4).toString(), "%PDF");
+  assert.ok(!exemplo([AGUA]).secoes.some((s) => s.titulo === "DOCUMENTOS ASP"), "sem documento marcado, a seção não existe");
+  delete require.cache[alvo];
+});
+
 // ── Prévia de um texto da biblioteca ─────────────────────────────────────
 const { montarPrevia, trocar } = require(path.join(RAIZ, "lib/propostas/envio/montar.ts"));
 

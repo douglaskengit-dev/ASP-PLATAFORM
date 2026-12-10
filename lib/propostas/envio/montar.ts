@@ -30,6 +30,8 @@ export interface EntradaMontagem {
   assinante: Assinante;
   /** Desenhos e fotos do questionário escolhidos para o Escopo. */
   imagensCliente?: Imagem[];
+  /** Documentos da ASP escolhidos: uma imagem ("doc:…") por página. */
+  documentosAsp?: { nome: string; paginas: string[] }[];
 }
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -259,7 +261,7 @@ export function sugestaoStandby(r: ResultadoCalculo): { em: number; fora: number
   const f1 = serv.filter((i) => faseDoItem(i) === 1), f2 = serv.filter((i) => faseDoItem(i) === 2);
   if (!f1.length || !f2.length) return standbyDe(serv);
   const nomes = (l: ItemCalculado[]) => maiusc(Array.from(new Set(l.map((i) => semFase(i.titulo)))).join(", "));
-  return { ...standbyDe(f1), fase2: standbyDe(f2), titulos: [`1ª Fase – ${nomes(f1)}`, `2ª Fase – ${nomes(f2)}`] };
+  return { ...standbyDe(f1), fase2: standbyDe(f2), titulos: [`1ª Fase – ${nomes(f1)}`, "2ª Fase – Limpeza Robotizada"] };
 }
 
 type LinhaPreco = { descricao: string; preco: number; unidade?: string; unitario?: number };
@@ -410,7 +412,8 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const maxEquipe = Math.max(0, ...principais.map((i) => FUNCOES.reduce((s, f) => s + (i.equipe?.[f] || 0), 0)));
   add("PREMISSAS", juntarListas([...els("premissas"),
     ...(maxEquipe > 0 ? [{ t: "lista", itens: [`Equipe de trabalho composta por até ${maxEquipe} ${maxEquipe === 1 ? "profissional" : "profissionais"} (técnicos e engenheiros);`] } as Elemento] : [])]));
-  add("CHECK LIST DAS ATIVIDADES", juntarChecks(els("checklist")));
+  // Check list: o desta proposta (ajustado pelo Comercial) ou o padrão da biblioteca.
+  add("CHECK LIST DAS ATIVIDADES", d.checklist?.length ? [{ t: "check", grupos: d.checklist }] : juntarChecks(els("checklist")));
   add("DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", [
     { t: "p", texto: "Após a conclusão dos serviços, os equipamentos serão embalados e transportados para a nossa oficina em Itu – São Paulo." },
     { t: "p", texto: "A área utilizada para realizar os serviços será limpa, como parte da nossa política de housekeeping." },
@@ -423,7 +426,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const cm = (x: number) => Math.round(x).toLocaleString("pt-BR");
   for (const i of sedimentos) {
     const sd = i.sedimento!;
-    precos.push({ t: "p", texto: `**Estimativa de sedimentos${sedimentos.length > 1 && i.equipamento ? ` – ${i.equipamento}` : ""}:** até ${cm(sd.alturaCm ?? 0)} cm – ${nVol(volumeDoDocumento(sd.volume))} m³ (equivalente a ${Math.ceil(volumeDoDocumento(sd.volume) / 6)} caminhões de 6 m³).` });
+    precos.push({ t: "p", destaque: true, texto: `**Estimativa de sedimentos${sedimentos.length > 1 && i.equipamento ? ` – ${i.equipamento}` : ""}:** até ${cm(sd.alturaCm ?? 0)} cm – ${nVol(volumeDoDocumento(sd.volume))} m³ (equivalente a ${Math.ceil(volumeDoDocumento(sd.volume) / 6)} caminhões de 6 m³)` });
   }
   const lp = linhasDePreco(principais, d);
   const comUnidade = lp.linhas.some((l) => l.unidade === "R$/m³") || !!d.mobDesmobSeparadas;
@@ -508,6 +511,8 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
 
   if (d.comHistorico) add("HISTÓRICO E CAPACIDADE DA ASP", els("historico"));
   if (especificos("anexos")) add("EQUIPAMENTOS", els("anexos"));
+  const paginasAsp = (e.documentosAsp || []).flatMap((x) => x.paginas);
+  if (paginasAsp.length) add("DOCUMENTOS ASP", paginasAsp.map((src) => ({ t: "pagina", src } as Elemento)));
 
   // Carta
   const att = limpo(d.att);

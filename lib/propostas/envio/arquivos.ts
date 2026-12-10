@@ -39,6 +39,18 @@ export async function lerImagem(src: string): Promise<ImagemLida | null> {
       return null; // falha de rede não fica no cache: tenta de novo na próxima
     }
   }
+  // Página de um documento da ASP (já gravada como JPEG pelo envio).
+  const dc = /^doc:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg)$/.exec(src);
+  if (dc) {
+    try {
+      const { baixarArquivo } = await import("@/lib/processos/arquivos");
+      const dados = await baixarArquivo(`propostas/documentos/${dc[1]}`);
+      const t = tamanhoImagem(dados);
+      if (t) r = { dados, ...t };
+    } catch {
+      return null;
+    }
+  }
   // Desenho ou foto do questionário: reduzido para caber bem no documento.
   const a = RE_ANEXO.exec(src);
   if (a) {

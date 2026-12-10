@@ -3,6 +3,8 @@
  *  (Att., contato, pagamento, stand-by, assinatura) e os textos da biblioteca
  *  que entram. GET/PUT /api/propostas/[id]/documento/dados. */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import ChecklistEditor, { type GrupoCheck } from "./ChecklistEditor";
+import DocumentosAsp, { type DocAsp } from "./DocumentosAsp";
 
 interface BlocoTela { id: string; secao: string; secaoRotulo: string; rotulo: string; auto: boolean; ligado: boolean }
 interface Assinante { nome: string; cargo: string; telefone: string; celular: string }
@@ -17,6 +19,8 @@ interface Info {
   bibliotecaPadrao: boolean;
   blocos: BlocoTela[];
   anexos?: { id: string; nome: string; tamanho: number; doCliente: boolean }[];
+  checklistPadrao?: GrupoCheck[];
+  documentosAsp?: DocAsp[];
 }
 
 const CAMPOS_TEXTO: { k: string; rotulo: string; sug?: string; largo?: boolean }[] = [
@@ -39,12 +43,14 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [docsAsp, setDocsAsp] = useState<DocAsp[]>([]);
 
   const carregar = useCallback(async () => {
     const r = await fetch(`/api/propostas/${id}/documento/dados`, { cache: "no-store" });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { setErro(j.erro || "Falha ao carregar os dados do documento."); return; }
     setInfo(j);
+    setDocsAsp(j.documentosAsp || []);
     setD({ ...j.dados, assinante: { ...j.assinante, ...(j.dados?.assinante || {}) } });
     setMudou(false);
   }, [id]);
@@ -210,6 +216,14 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
                 })}
                 <span className="detalhe">As imagens marcadas saem no Escopo, depois da tabela do equipamento, duas por linha, na ordem em que foram marcadas.</span>
               </div>}
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Check list das atividades</h3>
+          <ChecklistEditor valor={Array.isArray(d.checklist) && d.checklist.length ? d.checklist : null} padrao={info.checklistPadrao || []} podeEditar={ed}
+            onMudar={(v) => mudar("checklist", v || undefined)} />
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Documentos da ASP (anexo)</h3>
+          <DocumentosAsp lista={docsAsp} marcados={Array.isArray(d.documentosAsp) ? d.documentosAsp : []} podeEditar={ed}
+            onLista={setDocsAsp} onMarcados={(ids) => mudar("documentosAsp", ids)} />
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>
           <p className="detalhe" style={{ margin: "0 0 6px" }}>
