@@ -5,7 +5,8 @@ import { recalcular, type QuestionarioDaProposta } from "../api";
 import type { Parametros } from "../calculo";
 import { BLOCOS_PADRAO } from "./blocos-padrao";
 import { montarDocumento } from "./montar";
-import { SECOES_BLOCO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type Imagem } from "./tipos";
+import { SECOES_BLOCO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type GrupoCheck, type Imagem } from "./tipos";
+import { idDeDocumento, normalizarDocumentos, type DocumentoAsp } from "./documentos-asp";
 import { MIMES_IMAGEM_ANEXO, RE_ANEXO } from "./arquivos";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
@@ -69,6 +70,21 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
   const ass: Partial<Assinante> = {};
   for (const k of ["nome", "cargo", "telefone", "celular"] as const) { const v = texto(a[k], 120); if (v?.trim()) ass[k] = v.trim(); }
   if (Object.keys(ass).length) out.assinante = ass;
+  if (Array.isArray(b.checklist)) {
+    const grupos: GrupoCheck[] = [];
+    for (const g of b.checklist.slice(0, 15) as any[]) {
+      const titulo = texto(g?.titulo, 120)?.trim();
+      const linhas = (Array.isArray(g?.linhas) ? g.linhas.slice(0, 40) : [])
+        .map((l: any) => ({ texto: (texto(l?.texto, 400) || "").trim(), asp: l?.asp === true, cliente: l?.cliente === true }))
+        .filter((l: { texto: string }) => l.texto);
+      if (titulo && linhas.length) grupos.push({ titulo, linhas });
+    }
+    if (grupos.length) out.checklist = grupos;
+  }
+  if (Array.isArray(b.documentosAsp)) {
+    const ids = Array.from(new Set((b.documentosAsp as unknown[]).filter(idDeDocumento))).slice(0, 30);
+    if (ids.length) out.documentosAsp = ids;
+  }
   if (Array.isArray(b.anexos)) {
     const vistos = new Set<string>();
     const lista: { id: string; legenda?: string }[] = [];
@@ -106,6 +122,19 @@ export async function assinanteDe(supabase: SupabaseClient, profile: any, dados:
     telefone: a.telefone || ultimo.telefone || "",
     celular: a.celular || ultimo.celular || "",
   };
+}
+
+/** Documentos da ASP enviados (lista da configuração). */
+export async function lerDocumentosAsp(supabase: SupabaseClient): Promise<DocumentoAsp[]> {
+  const { data } = await supabase.from("gp_propostas_config").select("valor").eq("chave", "documentos_asp").maybeSingle();
+  return normalizarDocumentos(data?.valor);
+}
+
+/** Documentos marcados nesta proposta, na ordem da lista, com as páginas como imagem. */
+export async function documentosDaProposta(supabase: SupabaseClient, dados: DadosDocumento): Promise<{ nome: string; paginas: string[] }[]> {
+  if (!dados.documentosAsp?.length) return [];
+  const marcados = new Set(dados.documentosAsp);
+  return (await lerDocumentosAsp(supabase)).filter((x) => marcados.has(x.id)).map((x) => ({ nome: x.nome, paginas: x.paginas.map((p) => `doc:${p}`) }));
 }
 
 export interface AnexoDisponivel { id: string; nome: string; tamanho: number; questionarioId: string; doCliente: boolean }
@@ -158,6 +187,7 @@ export async function documentoDaProposta(supabase: SupabaseClient, p: any, o: {
     rascunho: !["aprovada", "enviada", "aceita", "aceita_parcial"].includes(p.situacao),
     questionarios, resultado, blocos, dados, diretor: cfg.diretor, assinante: await assinanteDe(supabase, o.profile, dados),
     imagensCliente: await imagensDoCliente(questionarios, dados),
+    documentosAsp: await documentosDaProposta(supabase, dados),
   });
 }
 

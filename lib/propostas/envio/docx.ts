@@ -68,7 +68,8 @@ class Midia {
 async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; midia: Midia }): Promise<string> {
   switch (e.t) {
     // Parágrafo todo em negrito (título de lista): fica com o que vem depois.
-    case "p": return texto(e.texto, { primeira: 567, manter: /^\*\*[^*]+\*\*:?$/.test(e.texto.trim()) || e.texto.trim().endsWith(":") });
+    case "p": if (e.destaque) return texto(e.texto.replace(/\*\*/g, ""), { jc: "left", manter: true }, { negrito: true, cor: "E00000" });
+      return texto(e.texto, { primeira: 567, manter: /^\*\*[^*]+\*\*:?$/.test(e.texto.trim()) || e.texto.trim().endsWith(":") });
     case "lista": return e.itens.map((i) => texto(i, { marcador: true, depois: 60 })).join("");
     case "sub": return texto(`${ctx.sec}.${++ctx.sub.n} ${e.texto}`, { antes: 200, manter: true, jc: "left" }, { negrito: true, tam: 24 });
     case "termo":
@@ -118,6 +119,10 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       const tab = tabela(Array(n).fill(larg), [linha(cels)], { bordas: false, espaco: !e.legenda });
       return e.legenda ? tab + texto(e.legenda, { jc: "center", depois: 200 }, { tam: 18, italico: true }) : tab;
     }
+    case "pagina": {
+      const d = await ctx.midia.desenho(e.src, LARGURA_UTIL, 11400);
+      return d ? par(d, { jc: "center", depois: 0 }) : "";
+    }
     case "check": {
       const l = [7400, 1200, 1200];
       const linhas = [linha([celula(tCel("Item", { negrito: true }, "center"), l[0], { fundo: AZUL }), celula(tCel("Responsabilidade", { negrito: true }, "center"), l[1] + l[2], { fundo: AZUL, span: 2 })], true)];
@@ -134,20 +139,22 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       const l = [800, ...(lc ? [800] : []), desc, ...(u ? [1400] : []), 2400];
       const cab = ["Item", ...(lc ? ["LC"] : []), u ? "Serviço" : "Descrição", ...(u ? ["Unidade de Medida"] : []), u ? "Preço Unitário por unidade de medida" : "Preço do Item"];
       const linhas: string[] = [];
-      if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, { negrito: true }, "center"), 9800, { span: l.length, fundo: AZUL })], true));
-      linhas.push(linha(cab.map((c, k) => celula(tCel(c, { negrito: true }, "center"), l[k], { fundo: AZUL })), true));
+      // Cores da 55/MG/26: cabeçalho azul com letra branca, LC e preço em âmbar, total em cinza.
+      const AZ = "0066FF", AMB = "FFC000", CZ = "D9D9D9", BR = { negrito: true, cor: "FFFFFF" };
+      if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, BR, "center"), 9800, { span: l.length, fundo: AZ })], true));
+      linhas.push(linha(cab.map((c, k) => celula(tCel(c, BR, "center"), l[k], { fundo: AZ })), true));
       // Tabela curta: não quebra entre páginas (keepNext até a penúltima linha).
       e.itens.forEach((i, k) => {
         const m = !!e.total || k < e.itens.length - 1;
         linhas.push(linha([
           celula(tCel(i.n, {}, "center", m), l[0]),
-          ...(lc ? [celula(tCel(i.lc || "", {}, "center", m), l[1])] : []),
+          ...(lc ? [celula(tCel(i.lc || "", {}, "center", m), l[1], { fundo: AMB })] : []),
           celula(tCel(i.descricao, {}, "left", m), desc),
           ...(u ? [celula(tCel(i.unidade || "", {}, "center", m), 1400)] : []),
-          celula(tCel(i.preco, {}, "right", m), l[l.length - 1]),
+          celula(tCel(i.preco, {}, "right", m), l[l.length - 1], { fundo: AMB }),
         ]));
       });
-      if (e.total) linhas.push(linha([celula("", l[0]), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), l.slice(1, -1).reduce((a, b) => a + b, 0), l.length > 3 ? { span: l.length - 2 } : undefined), celula(tCel(e.total, { negrito: true }, "right"), l[l.length - 1])]));
+      if (e.total) linhas.push(linha([celula("", l[0], { fundo: CZ }), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), l.slice(1, -1).reduce((a, b) => a + b, 0), { fundo: CZ, ...(l.length > 3 ? { span: l.length - 2 } : {}) }), celula(tCel(e.total, { negrito: true }, "right"), l[l.length - 1], { fundo: AMB })]));
       return tabela(l, linhas);
     }
     case "valores": {
@@ -188,7 +195,9 @@ async function corpo(d: DocumentoProposta, midia: Midia): Promise<string> {
   // Seções
   for (let k = 0; k < d.secoes.length; k++) {
     const s = d.secoes[k];
-    x.push(texto(`${k + 1}. ${s.titulo}`, { quebraAntes: k === 0, antes: k === 0 ? 0 : 360, manter: true, jc: "left" }, { negrito: true, tam: 26 }));
+    // Documentos da ASP: a seção começa em página nova, com o título junto da primeira página.
+    const nova = k === 0 || s.elementos[0]?.t === "pagina";
+    x.push(texto(`${k + 1}. ${s.titulo}`, { quebraAntes: nova, antes: nova ? 0 : 360, manter: true, jc: "left" }, { negrito: true, tam: 26 }));
     const ctx = { sec: k + 1, sub: { n: 0 }, midia };
     for (const e of s.elementos) x.push(await elemento(e, ctx));
   }

@@ -13,7 +13,9 @@ export interface LinhaCheck { texto: string; asp: boolean; cliente: boolean }
 export interface GrupoCheck { titulo: string; linhas: LinhaCheck[] }
 
 export type Elemento =
-  | { t: "p"; texto: Texto }
+  | { t: "p"; texto: Texto;
+      /** Destaque (linha da estimativa de sedimentos): vermelho e negrito. */
+      destaque?: boolean }
   /** Lista com marcadores. */
   | { t: "lista"; itens: Texto[] }
   /** Subtítulo numerado (3.1, 3.2…). */
@@ -27,6 +29,8 @@ export type Elemento =
   /** Até 3 imagens lado a lado, com legenda em cada uma e/ou embaixo. */
   | { t: "imagens"; itens: Imagem[]; legenda?: string }
   | { t: "check"; grupos: GrupoCheck[] }
+  /** Página inteira de um documento da ASP (imagem "doc:<uuid>.jpg"). */
+  | { t: "pagina"; src: string }
   | { t: "precos"; titulo?: string; itens: { n: string; descricao: string; preco: string; unidade?: string; lc?: string }[]; total?: string; rotuloTotal?: string;
       /** Com a coluna "LC" (código do serviço, ex.: 7.10). */
       comLc?: boolean;
@@ -134,6 +138,11 @@ export interface DadosDocumento {
   codigoNosTermos?: boolean;
   /** Período da medição/faturamento na nota dos termos, em dias (padrão 30). */
   diasMedicao?: number | null;
+  /** Check list desta proposta (o Comercial ajusta tarefas e responsáveis).
+   *  Vazio = o check list padrão da biblioteca. */
+  checklist?: GrupoCheck[];
+  /** Documentos da ASP (ids) que entram na seção "DOCUMENTOS ASP". */
+  documentosAsp?: string[];
   /** Desenhos e fotos anexados ao questionário que entram no Escopo, depois
    *  da tabela do equipamento (na ordem escolhida). */
   anexos?: { id: string; legenda?: string }[];

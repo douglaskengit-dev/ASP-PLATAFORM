@@ -5,7 +5,7 @@ import { hojeBrasil, podeUsarCrm } from "@/lib/validacao";
 import { recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import type { Parametros } from "@/lib/propostas/calculo";
 import { blocosEscolhidos, modulosDaProposta, numeroDaProposta, prazoDeExecucao, servicosEmTexto, sugestaoStandby } from "@/lib/propostas/envio/montar";
-import { DOCUMENTO_EDITAVEL, MSG_MIGRACAO_DOCUMENTO, anexosDaProposta, assinanteDe, lerBlocos, lerConfig, normalizarDados } from "@/lib/propostas/envio/servidor";
+import { DOCUMENTO_EDITAVEL, MSG_MIGRACAO_DOCUMENTO, anexosDaProposta, assinanteDe, documentoDaProposta, lerBlocos, lerConfig, lerDocumentosAsp, normalizarDados } from "@/lib/propostas/envio/servidor";
 import { ROTULO_SECAO, type DadosDocumento } from "@/lib/propostas/envio/tipos";
 import { rotuloBloco } from "@/lib/propostas/envio/biblioteca";
 
@@ -33,7 +33,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     parametros: p.parametros as Parametros, questionarios,
     distancia_km: p.distancia_km == null ? null : Number(p.distancia_km), margem_pct: Number(p.margem_pct), ajustes: p.ajustes || {},
   });
-  const [cfg, { blocos, padrao }, assinante, anexos] = await Promise.all([lerConfig(supabase), lerBlocos(supabase), assinanteDe(supabase, profile, dados), anexosDaProposta(questionarios)]);
+  const [cfg, { blocos, padrao }, assinante, anexos, documentosAsp] = await Promise.all([lerConfig(supabase), lerBlocos(supabase), assinanteDe(supabase, profile, dados), anexosDaProposta(questionarios), lerDocumentosAsp(supabase)]);
+  // Check list padrão (da biblioteca, pelos serviços): ponto de partida para o Comercial ajustar.
+  const semAjuste = await documentoDaProposta(supabase, p, { profile, data: hojeBrasil(), reservar: false, dados: { ...dados, checklist: undefined, anexos: undefined, documentosAsp: undefined } });
+  const ck = semAjuste.secoes.find((x) => x.titulo === "CHECK LIST DAS ATIVIDADES")?.elementos.find((x) => x.t === "check");
+  const checklistPadrao = ck && ck.t === "check" ? ck.grupos : [];
   const modulos = modulosDaProposta(questionarios, r.itens);
   const auto = new Set(blocosEscolhidos(blocos, modulos).map((b) => b.id));
   const serv = servicosEmTexto(questionarios, r.itens);
@@ -61,6 +65,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       pagamento: "30 DDL", inicio: "A combinar", impostos: "Inclusos", data: p.enviada_em || hojeBrasil(),
     },
     bibliotecaPadrao: padrao,
+    checklistPadrao,
+    documentosAsp: documentosAsp.map((x) => ({ id: x.id, nome: x.nome, paginas: x.paginas.length })),
     // Desenhos e fotos dos questionários que podem entrar no Escopo.
     anexos: anexos.map((a) => ({ id: a.id, nome: a.nome, tamanho: a.tamanho, doCliente: a.doCliente })),
     blocos: blocos.filter((b) => b.ativo).map((b) => ({
