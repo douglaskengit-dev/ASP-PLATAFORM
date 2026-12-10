@@ -22,6 +22,11 @@ let ordem = 0;
 const b = (id: string, secao: Bloco["secao"], modulos: string[], conteudo: Elemento[], titulo?: string): Bloco =>
   ({ id: `padrao:${id}`, secao, modulos, titulo: titulo ?? null, conteudo, ordem: (ordem += 10), ativo: true });
 
+/** Bloco incluído depois (migração 20261230): fica logo após o anterior, sem
+ *  mudar a ordem dos blocos que já estão no banco. */
+const bd = (id: string, secao: Bloco["secao"], modulos: string[], conteudo: Elemento[], titulo?: string): Bloco =>
+  ({ id: `padrao:${id}`, secao, modulos, titulo: titulo ?? null, conteudo, ordem: ordem + 5, ativo: true });
+
 export const BLOCOS_PADRAO: Bloco[] = [
   // ── Carta ────────────────────────────────────────────────────────────────
   b("carta-abertura", "carta", ["geral"], [
@@ -75,6 +80,10 @@ export const BLOCOS_PADRAO: Bloco[] = [
     p("Os veículos são operados pelo lado de fora dos tanques ou reservatórios através de controle remoto, evitando assim o trabalho em espaço confinado."),
     p("O que torna a técnica segura é a utilização de câmeras de alta resolução e a navegação do robô de limpeza através de sonar, cuja operação ocorre em uma sala de controle, onde nossos técnicos monitoram em tempo real o equipamento durante todo o processo, proporcionando uma atividade com total segurança e precisão."),
     img("Imagens do interior da sala de controle", ["sala-controle-1"], ["sala-controle-2"]),
+  ]),
+  bd("intro-aplicacoes", "introducao", ["vro"], [
+    p("**Aplicações típicas da tecnologia:**"),
+    lista("Torres de resfriamento;", "Reservatórios de combate a incêndio;", "Tanques de água bruta;", "Tanques de água de processo;", "Tanques de água desmineralizada;", "Sistemas de captação em rios e lagos."),
   ]),
   b("intro-costado", "introducao", ["costado"], [
     p("A ASP investiu em uma linha de robôs para limpeza externa em costado de tanques e casco de navios."),
@@ -282,10 +291,12 @@ export const BLOCOS_PADRAO: Bloco[] = [
       "Para a limpeza, deverá existir pelo menos uma boca de visita superior com no mínimo 36” de diâmetro, próxima ao costado;",
       "A ASP irá fornecer o sistema de elevação (pau de carga/talha) para movimentar o VRO de limpeza do solo ao interior do reservatório; sua instalação será realizada pela Contratante, com orientação da equipe ASP;",
       "O reservatório deverá estar em seu nível máximo e deverá ser abastecido durante a execução da limpeza;",
-      "A Contratante deverá determinar o local para descarte de água e resíduos a até 30 metros de distância do reservatório;",
       "O fornecimento de energia para a limpeza será através de gerador a diesel de 30 kVA, 380 V trifásico, fornecido pela Contratada; a Contratante deverá fornecer o diesel S500 durante o período do contrato;",
       "Os dias apontados na planilha de preços são estimativos, podendo variar em função da compactação dos sedimentos e de materiais encontrados no fundo;",
     ),
+  ]),
+  bd("prem-limpeza-tanque", "premissas", ["limpeza_tanque"], [
+    lista("A Contratante deverá determinar o local para descarte de água e resíduos a até 30 metros de distância do reservatório;"),
   ]),
   b("prem-sanitizacao", "premissas", ["sanitizacao"], [
     lista("Os laudos de potabilidade antes e após os serviços serão de responsabilidade da Contratada;"),
@@ -433,6 +444,9 @@ export const BLOCOS_PADRAO: Bloco[] = [
       "O trabalho de limpeza não se baseia em “torta seca” ou “peso de sedimentos”, e sim pelo tempo de robô e equipe;",
     ),
   ]),
+  bd("precos-torre", "precos", ["limpeza_torre"], [
+    lista("Estamos considerando trabalho contínuo de segunda a sábado (exceto domingo);"),
+  ]),
   b("precos-batimetria-limpeza", "precos", ["batimetria"], [
     lista("Após a batimetria, a Contratada irá confirmar os valores encontrados e poderá reajustar esta proposta para mais ou para menos, conforme a altura média de sedimentos encontrada;"),
   ]),
@@ -453,11 +467,11 @@ export const BLOCOS_PADRAO: Bloco[] = [
   ]),
   b("forn-limpeza", "fornecimentos", ["vro_limpeza"], [
     p("**Limpeza:**"),
-    lista("01 Veículo Remotamente Operado – VRO de limpeza;", "01 Painel de controle do VRO de limpeza;", "01 Câmera de vídeo do VRO de limpeza;", "Mangotes e flutuadores para mangote;", "01 Talha para carga de 250 kg;", "01 Trailer/contêiner equipado;", "01 Gerador a diesel 30 kVA."),
+    lista("01 Veículo Remotamente Operado – VRO de limpeza;", "01 Painel de controle do VRO de limpeza;", "01 Câmera de vídeo do VRO de limpeza;", "01 Sonar;", "10 Lances de mangotes de 3” totalizando 100 m;", "01 Válvula de retenção;", "10 Flutuadores para mangotes;", "01 Talha para carga de 250 kg;", "01 Trailer/contêiner equipado;", "01 Gerador a diesel 30 kVA."),
   ]),
   b("forn-torre", "fornecimentos", ["limpeza_torre"], [
     p("**Separação de resíduos:**"),
-    lista("01 Dispositivo de separação de sólidos;", "01 Estação de bombeamento de polímero;", "Bags filtrantes para o volume estimado de resíduos;", "Bomba de retorno da água limpa."),
+    lista("01 Dispositivo de separação de sólidos;", "01 Estação de bombeamento de polímero;", "Bags filtrantes para {volume} de resíduos;", "Bomba de retorno da água limpa."),
   ]),
   b("forn-costado", "fornecimentos", ["costado"], [
     p("**Limpeza externa de costado:**"),
@@ -479,6 +493,14 @@ export const BLOCOS_PADRAO: Bloco[] = [
   b("termos-geral", "termos", ["geral"], [
     p("No caso de ocorrerem imprevistos que possam interromper os serviços, não motivados pela ASP, fica estabelecido que o tempo necessário para solução e retomada dos serviços será acrescido ao prazo total estimado, sendo cabível a cobrança de stand by, conforme o item Stand by / Diária extra."),
     p("Se, por algum imprevisto não motivado pela ASP Serviços Industriais, o serviço não puder ser realizado, será cobrado 50% do valor total desta proposta a título de mobilização de pessoal e equipamentos."),
+  ]),
+
+  // ── Histórico e capacidade da ASP ────────────────────────────────────────
+  bd("historico-asp", "historico", ["vro"], [
+    p("A ASP Serviços Industriais Ltda. atua há mais de 20 anos no segmento de serviços industriais, atendendo empresas de grande porte em todo o território nacional e também no mercado internacional. A empresa é pioneira na aplicação de tecnologias robotizadas para inspeção e limpeza robotizada de tanques, possibilitando a execução dos serviços com os ativos em operação."),
+    p("Entre suas principais soluções estão a inspeção visual, batimetria e limpeza robotizada de reservatórios de água potável, água bruta, água gelada, combate a incêndio e torres de resfriamento."),
+    p("Ao longo de sua trajetória, a ASP construiu uma carteira de clientes composta por empresas de referência nos segmentos químico, petroquímico, petróleo e gás, saneamento, mineração, logística e indústria, incluindo Dow, Braskem, BASF, Bayer, Alpek, Yara, Petrobras, Vibra, BRK, Sabesp, Grupo Águas do Brasil, Ultracargo, Odfjell Terminals, Ageo, Innova e Nacional Gás, entre outras."),
+    p("A ASP possui contratos recorrentes com empresas de grande porte para a realização de limpeza robotizada de reservatórios de água potável. Ao longo de sua atuação, também acumulou experiência na execução de limpeza robotizada de torres de resfriamento em operação, tanques de água bruta e tanques destinados ao combate a incêndio, demonstrando sua capacidade técnica e experiência na execução de serviços em diferentes tipos de ativos e condições operacionais."),
   ]),
 
   // ── Fotos no final ───────────────────────────────────────────────────────
