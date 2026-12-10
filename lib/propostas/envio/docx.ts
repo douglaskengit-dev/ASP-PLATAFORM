@@ -75,12 +75,25 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       return texto(`${ctx.sec}.${++ctx.sub.n} ${e.titulo}`, { antes: 160, manter: true, jc: "left", depois: 60 }, { negrito: true })
         + texto(e.valor, { marcador: true });
     case "ficha": {
-      const l = [3600, 6000];
+      // Fotos ao lado das características: 3ª coluna mesclada na vertical.
+      const fotos = (e.imagens || []).slice(0, 2);
+      let lado = "";
+      for (const im of fotos) {
+        // A foto acompanha a altura das características (ficha curta = foto menor).
+        const d = await ctx.midia.desenho(im.src, 3500, fotos.length > 1 ? 2000 : Math.max(1300, Math.min(2900, e.linhas.length * 300)));
+        if (d) lado += par(d, { jc: "center", depois: 40 }) + (im.legenda ? texto(im.legenda, { jc: "center", depois: 40 }, { tam: 18, italico: true }) : "");
+      }
+      const l = lado ? [2500, 3500, 3800] : [3600, 6000];
+      const mescla = (k: number) => (lado
+        ? [`<w:tc><w:tcPr><w:tcW w:w="${l[2]}" w:type="dxa"/><w:vMerge${k === 0 ? ' w:val="restart"' : ""}/><w:vAlign w:val="center"/></w:tcPr>${k === 0 ? lado : par("", { depois: 0 })}</w:tc>`]
+        : []);
       return (e.titulo ? texto(e.titulo, { manter: true, jc: "left", depois: 60 }, { negrito: true }) : "")
         // keepNext em todas as linhas menos a última: a ficha não quebra entre páginas.
         + tabela(l, e.linhas.map(([a, b], k) => {
           const m = k < e.linhas.length - 1;
-          return linha([celula(tCel(a + (a.endsWith(":") ? "" : ":"), { negrito: true }, "left", m), l[0]), celula(tCel(b, {}, "left", m), l[1])]);
+          // Linha sem valor = subtítulo dentro da ficha.
+          if (!b) return linha([celula(tCel(a, { negrito: true }, "left", m), l[0] + l[1], { span: 2 }), ...mescla(k)]);
+          return linha([celula(tCel(a + (a.endsWith(":") ? "" : ":"), { negrito: true }, "left", m), l[0]), celula(tCel(b, {}, "left", m), l[1]), ...mescla(k)]);
         }), { bordas: false });
     }
     case "tabela": {
@@ -164,12 +177,14 @@ async function corpo(d: DocumentoProposta, midia: Midia): Promise<string> {
   // Assinaturas
   const n = d.assinantes.length;
   const larg = Math.floor(LARGURA_UTIL / Math.max(1, n));
-  x.push(tabela(Array(n).fill(larg), [linha(d.assinantes.map((a, i) => {
+  // Tabela flutuante presa ao pé da área útil: a assinatura fica sempre no final da página.
+  const noPe = (t: string) => t.replace("<w:tblPr>", '<w:tblPr><w:tblpPr w:leftFromText="141" w:rightFromText="141" w:vertAnchor="margin" w:horzAnchor="margin" w:tblpXSpec="center" w:tblpYSpec="bottom"/>');
+  x.push(noPe(tabela(Array(n).fill(larg), [linha(d.assinantes.map((a, i) => {
     const jc: FormatoPar["jc"] = n > 1 && i === n - 1 ? "right" : "left";
     const l = [texto(a.nome, { jc, depois: 0 }, { negrito: true })];
     for (const v of [a.cargo, a.telefone, a.celular]) if (v) l.push(texto(v, { jc, depois: 0 }));
     return celula(l.join(""), larg);
-  }))], { bordas: false }));
+  }))], { bordas: false })), vazio());
   // Seções
   for (let k = 0; k < d.secoes.length; k++) {
     const s = d.secoes[k];

@@ -451,3 +451,13 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     embutida vira nota abaixo da tabela. Volume no documento em m³ inteiros a
     partir de 20 m³ (`volumeDoDocumento`): estimativa, total consolidado, bags
     e o divisor do preço por m³.
+  - Ajustes de Vendas (dez/2026): seções Cronograma e Histórico e o item
+    "Código do serviço" nos Termos são opções desligadas por padrão
+    (`comCronograma`, `comHistorico`, `codigoNosTermos`). A nota da medição
+    sai sempre, com o período em `diasMedicao` (padrão 30). Prazo de execução
+    = soma dos dias dos serviços contratados, sem mobilização,
+    desmobilização e integração (`prazoDeExecucao`). Ficha de equipamento
+    com fotos ao lado (`imagens`) e subtítulo (linha sem valor). Assinatura
+    no pé da página em que a carta termina (PDF e Word). Imagens novas:
+    layout da filtragem, decantação e anexos (pau de carga, separador,
+    manifold, VRO de limpeza, unidade móvel).

@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { hojeBrasil, podeUsarCrm } from "@/lib/validacao";
 import { recalcular, type QuestionarioDaProposta } from "@/lib/propostas/api";
 import type { Parametros } from "@/lib/propostas/calculo";
-import { blocosEscolhidos, modulosDaProposta, numeroDaProposta, servicosEmTexto, sugestaoStandby } from "@/lib/propostas/envio/montar";
+import { blocosEscolhidos, modulosDaProposta, numeroDaProposta, prazoDeExecucao, servicosEmTexto, sugestaoStandby } from "@/lib/propostas/envio/montar";
 import { DOCUMENTO_EDITAVEL, MSG_MIGRACAO_DOCUMENTO, assinanteDe, lerBlocos, lerConfig, normalizarDados } from "@/lib/propostas/envio/servidor";
 import { ROTULO_SECAO, type DadosDocumento } from "@/lib/propostas/envio/tipos";
 import { rotuloBloco } from "@/lib/propostas/envio/biblioteca";
@@ -57,7 +57,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
       standbyFase2EmOperacao: sb.fase2?.em ?? null, standbyFase2ForaOperacao: sb.fase2?.fora ?? null, standbyTitulos: sb.titulos ?? null,
       temSedimento: r.itens.some((i) => !i.removido && (i.sedimento?.volume ?? 0) > 0),
       temInspecaoComLimpeza: r.podePorFase,
-      prazo: `${r.totais.prazoDias.toLocaleString("pt-BR")} dias`,
+      prazo: `${prazoDeExecucao(r).toLocaleString("pt-BR")} dias`,
       pagamento: "30 DDL", inicio: "A combinar", impostos: "Inclusos", data: p.enviada_em || hojeBrasil(),
     },
     bibliotecaPadrao: padrao,

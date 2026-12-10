@@ -86,7 +86,10 @@ test("água potável: inspeção, batimetria, limpeza e sanitização", () => {
   assert.equal(doc.capa.numero, "85/MG/26");
   const titulos = doc.secoes.map((s) => s.titulo);
   assert.deepEqual(titulos, ["INTRODUÇÃO DA TÉCNICA", "DADOS DOS EQUIPAMENTOS", "ESCOPO DA PROPOSTA", "PREMISSAS", "CHECK LIST DAS ATIVIDADES",
-    "DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", "PREÇOS", "FORNECIMENTOS", "CRONOGRAMA", "STAND BY / DIÁRIA EXTRA", "TERMOS E CONDIÇÕES", "HISTÓRICO E CAPACIDADE DA ASP", "EQUIPAMENTOS"]);
+    "DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", "PREÇOS", "FORNECIMENTOS", "STAND BY / DIÁRIA EXTRA", "TERMOS E CONDIÇÕES", "EQUIPAMENTOS"]);
+  // Nota da medição: sempre presente, com o período informado (padrão 30 dias).
+  assert.match(JSON.stringify(doc.secoes.find((s) => s.titulo === "TERMOS E CONDIÇÕES")), /superior a 30 dias, .* a cada período de 30 dias/);
+  assert.match(JSON.stringify(exemplo([AGUA], { dados: { diasMedicao: 15 } }).secoes.find((s) => s.titulo === "TERMOS E CONDIÇÕES")), /superior a 15 dias, .* a cada período de 15 dias/);
   const t = textoDe(doc);
   assert.match(t, /ANSI\/AWWA C652-19/);
   assert.match(t, /C-Scan/);
@@ -151,8 +154,11 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
   assert.equal(op.length, 2);
   assert.deepEqual(op[1].itens.map((i) => i.unidade), ["R$/m³"]);
   assert.ok(!op[1].itens[0].descricao.includes("inclui"));
-  // Prazo: sem integração, o texto não fala dela.
-  assert.match(textoDe(doc), /incluindo mobilização e execução dos serviços/);
+  // Prazo: só os dias dos serviços (sem mobilização, desmobilização e integração).
+  const diasServ = r.itens.filter((i) => i.tipo === "servico" && !i.removido && !i.opcional).reduce((s, i) => s + i.dias, 0);
+  assert.ok(diasServ < r.totais.prazoDias);
+  assert.match(textoDe(doc), new RegExp(`Considerado o prazo de ${diasServ} dias para a execução dos serviços, sem contar mobilização e desmobilização;`));
+  assert.ok(doc.secoes.find((s) => s.titulo === "TERMOS E CONDIÇÕES").elementos.some((x) => x.t === "termo" && x.titulo === "Prazo de execução" && x.valor === `${diasServ} dias`));
   // Sem as opções: tabela como antes.
   const antes = exemplo([TORRE]).secoes.find((s) => s.titulo === "PREÇOS").elementos.find((e) => e.t === "precos");
   assert.equal(antes.comUnidade, false);
@@ -180,7 +186,7 @@ test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estima
   const idL = r0.itens.find((i) => i.servico === "limpeza").id;
   const ajustes = { [idL]: { opcional: false, sedimento: { area: 996.8, alturaCm: 25.4815, vazao: 1.2 }, justificativa: "batimetria" } };
   const r = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 1900, margemPct: 25, ajustes });
-  const doc = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10", precoPorM3: true, mobDesmobSeparadas: true, embutirInspecao: true } });
+  const doc = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10", precoPorM3: true, mobDesmobSeparadas: true, embutirInspecao: true, comCronograma: true, comHistorico: true, codigoNosTermos: true } });
   const sec = (t) => doc.secoes.find((s) => s.titulo === t);
   const txt = (t) => JSON.stringify(sec(t));
   // Escopo: a altura de sedimento é a do cálculo (não a do questionário) e a área informada aparece.
@@ -221,9 +227,17 @@ test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estima
   assert.match(txt("HISTÓRICO E CAPACIDADE DA ASP"), /mais de 20 anos/);
   assert.match(txt("INTRODUÇÃO DA TÉCNICA"), /Aplicações típicas da tecnologia/);
   // Sem código e sem cronograma: nada disso aparece. Tanque de água continua com 30 m.
-  const sem = exemploBase([TORRE], { resultado: r, dados: { semCronograma: true } });
-  assert.ok(!sem.secoes.some((s) => s.titulo === "CRONOGRAMA"));
-  assert.ok(!sem.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((x) => x.t === "precos").comLc);
+  const sem = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10" } });
+  assert.ok(!sem.secoes.some((s) => s.titulo === "CRONOGRAMA" || s.titulo === "HISTÓRICO E CAPACIDADE DA ASP"), "seções opcionais vêm desligadas");
+  assert.ok(!sem.secoes.find((s) => s.titulo === "TERMOS E CONDIÇÕES").elementos.some((x) => x.t === "termo" && x.titulo === "Código do serviço"));
+  assert.ok(sem.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((x) => x.t === "precos").comLc, "o código continua na coluna LC");
+  // Fotos ao lado das características e imagens da filtragem, decantação e anexos.
+  const fichas = sem.secoes.find((s) => s.titulo === "DADOS DOS EQUIPAMENTOS").elementos.filter((x) => x.t === "ficha");
+  assert.ok(fichas.length >= 4 && fichas.every((f) => f.imagens && f.imagens.length), "toda ficha de equipamento tem foto ao lado");
+  assert.match(JSON.stringify(sem.secoes.find((s) => s.titulo === "ESCOPO DA PROPOSTA")), /torre-filtragem-layout.*decantacao-9/);
+  assert.match(JSON.stringify(sem.secoes.find((s) => s.titulo === "EQUIPAMENTOS")), /anexo-pau-de-carga.*unidade-movel/);
+  const sem2 = exemploBase([TORRE], { resultado: r, dados: {} });
+  assert.ok(!sem2.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((x) => x.t === "precos").comLc);
   assert.match(JSON.stringify(exemploBase([AGUA]).secoes.find((s) => s.titulo === "PREMISSAS")), /30 metros/);
   // Word e PDF com a coluna LC e o cronograma.
   const docx = await gerarDocxProposta(doc);

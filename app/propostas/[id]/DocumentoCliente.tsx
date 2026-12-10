@@ -165,10 +165,27 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
             <span className="detalhe">O total da proposta não muda: só a forma de apresentar os preços ao cliente.</span>
           </div>
 
-          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Cronograma</h3>
-          <label style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13 }}>
-            <input type="checkbox" checked={d.semCronograma !== true} disabled={!ed} onChange={(e) => mudar("semCronograma", e.target.checked ? null : true)} />
-            <span>Incluir a seção Cronograma (etapas com a duração e mão de obra, tiradas do cálculo)</span>
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Seções opcionais</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {([
+              ["comCronograma", "Incluir a seção Cronograma (etapas com a duração e mão de obra, tiradas do cálculo)"],
+              ["comHistorico", "Incluir a seção Histórico e capacidade da ASP"],
+              ["codigoNosTermos", "Mostrar o código do serviço (LC) também nos Termos e condições"],
+            ] as [string, string][]).map(([k, rot]) => (
+              <label key={k} style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13 }}>
+                <input type="checkbox" checked={d[k] === true} disabled={!ed} onChange={(e) => mudar(k, e.target.checked || null)} />
+                <span>{rot}</span>
+              </label>
+            ))}
+            <span className="detalhe">Vêm desligadas: marque só o que esta proposta deve levar.</span>
+          </div>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Medição e faturamento</h3>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4, maxWidth: 320 }}>
+            <span className="detalhe">Período da nota dos termos (dias)</span>
+            <input value={d.diasMedicao ?? ""} disabled={!ed} inputMode="numeric" placeholder="Padrão: 30"
+              onChange={(e) => mudar("diasMedicao", e.target.value.replace(/\D/g, "") === "" ? null : Number(e.target.value.replace(/\D/g, "")))} />
+            <span className="detalhe">A nota sai sempre: “Para projetos com duração superior a {d.diasMedicao || 30} dias, a Contratada realizará a medição e o faturamento dos serviços a cada período de {d.diasMedicao || 30} dias.”</span>
           </label>
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>

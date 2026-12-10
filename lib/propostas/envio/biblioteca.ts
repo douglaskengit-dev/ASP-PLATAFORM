@@ -82,7 +82,12 @@ export function normalizarElemento(bruto: unknown, pos: number): Elemento {
       const linhas = linhas2(e.linhas, onde);
       if (!linhas.length) falha(`${onde}: preencha ao menos uma linha.`);
       const titulo = txt(e.titulo, 200, onde);
-      return { t: e.t, ...(titulo ? { titulo } : {}), linhas };
+      // Fotos ao lado da ficha: mantidas como vieram (a tela não as edita).
+      const fotos = e.t === "ficha" && Array.isArray(e.imagens)
+        ? e.imagens.slice(0, 2).filter((x: any) => typeof x?.src === "string" && RE_IMAGEM.test(x.src))
+          .map((x: any) => { const l = txt(x.legenda, 200, onde); return { src: x.src as string, ...(l ? { legenda: l } : {}) }; })
+        : [];
+      return { t: e.t, ...(titulo ? { titulo } : {}), linhas, ...(fotos.length ? { imagens: fotos } : {}) };
     }
     case "tabela": {
       const cab = arr(e.cab, 8, `${onde} (cabeçalho)`).map((x) => txt(x, 120, `${onde} (cabeçalho)`));
