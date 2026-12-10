@@ -168,7 +168,7 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
           {e.comLc ? <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>LC</Celula> : null}
           <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`} fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
           {e.comUnidade ? <Celula larg="14%" fundo={AZUL} alinhar="center" negrito>Unidade de Medida</Celula> : null}
-          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Preço Unitário" : "Preço do Item"}</Celula>
+          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Preço Unitário por unidade de medida" : "Preço do Item"}</Celula>
         </View>
         {e.itens.map((i, k) => (
           <View key={k} style={s.tr} wrap={false}>

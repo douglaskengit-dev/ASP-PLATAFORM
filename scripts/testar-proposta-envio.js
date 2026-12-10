@@ -140,7 +140,10 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
   // m³: limpeza + inspeção do mesmo equipamento, dividido pelo volume.
   const precoM3 = Math.round((limp.preco + insp.reduce((s, i) => s + i.preco, 0)) / limp.sedimento.volume * 100) / 100;
   assert.equal(tab.itens[1].preco, moeda(precoM3));
-  assert.match(tab.itens[1].descricao, /inclui/);
+  // Texto e cabeçalho da proposta-modelo: sem linha de título, sem o equipamento; a inspeção vai em nota.
+  assert.equal(tab.itens[1].descricao, "Valor total do metro cúbico de lodo");
+  assert.equal(tab.titulo, undefined);
+  assert.match(JSON.stringify(doc.secoes.find((s) => s.titulo === "PREÇOS").elementos), /O valor do metro cúbico de lodo inclui /);
   assert.match(tab.rotuloTotal, /^Total consolidado para .* m³$/);
   assert.equal(tab.total, moeda(r.totais.preco), "o total não muda");
   // Limpeza opcional: R$/m³ na tabela dos opcionais; a inspeção fica na principal.

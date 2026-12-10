@@ -119,7 +119,7 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       const u = !!e.comUnidade, lc = !!e.comLc;
       const desc = (u ? 5200 : 6600) - (lc ? 800 : 0);
       const l = [800, ...(lc ? [800] : []), desc, ...(u ? [1400] : []), 2400];
-      const cab = ["Item", ...(lc ? ["LC"] : []), u ? "Serviço" : "Descrição", ...(u ? ["Unidade de Medida"] : []), u ? "Preço Unitário" : "Preço do Item"];
+      const cab = ["Item", ...(lc ? ["LC"] : []), u ? "Serviço" : "Descrição", ...(u ? ["Unidade de Medida"] : []), u ? "Preço Unitário por unidade de medida" : "Preço do Item"];
       const linhas: string[] = [];
       if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, { negrito: true }, "center"), 9800, { span: l.length, fundo: AZUL })], true));
       linhas.push(linha(cab.map((c, k) => celula(tCel(c, { negrito: true }, "center"), l[k], { fundo: AZUL })), true));

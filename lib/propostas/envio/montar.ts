@@ -254,8 +254,12 @@ export function sugestaoStandby(r: ResultadoCalculo): { em: number; fora: number
 
 type LinhaPreco = { descricao: string; preco: number; unidade?: string; unitario?: number };
 
+/** Volume de sedimento como aparece no documento: m³ inteiros a partir de
+ *  20 m³ (é uma estimativa; o preço por m³ divide por este mesmo número). */
+export const volumeDoDocumento = (v: number) => (v >= 20 ? Math.round(v) : v);
+
 /** Linhas da tabela de preços conforme as opções do documento. */
-export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linhas: LinhaPreco[]; volume: number } {
+export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linhas: LinhaPreco[]; volume: number; embutidos: string[] } {
   const usados = new Set<string>();
   const extra = new Map<string, { preco: number; nomes: string[] }>();
   // Inspeção do mesmo equipamento entra no preço da limpeza.
@@ -271,6 +275,9 @@ export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linh
   const r2 = (n: number) => Math.round(n * 100) / 100;
   const inicio: LinhaPreco[] = [], meio: LinhaPreco[] = [], fim: LinhaPreco[] = [];
   let volume = 0;
+  const embutidos: string[] = [];
+  const porM3 = (i: ItemCalculado) => !!d.precoPorM3 && i.tipo === "servico" && (i.sedimento?.volume ?? 0) > 0;
+  const variosM3 = itens.filter((i) => !usados.has(i.id) && porM3(i)).length > 1;
   for (const i of itens) {
     if (usados.has(i.id)) continue;
     if (i.tipo !== "servico" && d.mobDesmobSeparadas) {
@@ -284,15 +291,18 @@ export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linh
     const preco = r2(i.preco + (x?.preco ?? 0));
     const inclui = x ? ` (inclui ${x.nomes.join(" e ")})` : "";
     const s = i.sedimento;
-    if (d.precoPorM3 && s && s.volume > 0) {
-      volume += s.volume;
-      const equip = i.equipamento ? ` – ${i.equipamento}` : "";
-      meio.push({ descricao: `Valor do metro cúbico de lodo${equip}${i.descricao ? `: ${i.descricao}` : ""}${inclui}`, preco, unidade: "R$/m³", unitario: r2(preco / s.volume) });
+    if (porM3(i) && s) {
+      const vol = volumeDoDocumento(s.volume);
+      volume += vol;
+      // Um só serviço por m³: o texto da proposta-modelo, sem o equipamento.
+      const equip = variosM3 && i.equipamento ? ` – ${i.equipamento}` : "";
+      if (x) embutidos.push(...x.nomes);
+      meio.push({ descricao: `Valor total do metro cúbico de lodo${equip}`, preco, unidade: "R$/m³", unitario: r2(preco / vol) });
       continue;
     }
     (i.tipo === "servico" ? meio : inicio).push({ descricao: `${descricaoItem(i)}${inclui}`, preco, unidade: "R$/unidade", unitario: preco });
   }
-  return { linhas: [...inicio, ...meio, ...fim], volume };
+  return { linhas: [...inicio, ...meio, ...fim], volume, embutidos: Array.from(new Set(embutidos)) };
 }
 
 /** Cronograma: etapas com a duração (mobilização, integração, serviços e
@@ -348,7 +358,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const localTxt = [e.cliente, e.local].filter(Boolean).join(" – ");
   const nVol = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
   const sedimentos = principais.filter((i) => (i.sedimento?.volume ?? 0) > 0);
-  const volumeTotal = sedimentos.reduce((s, i) => s + i.sedimento!.volume, 0);
+  const volumeTotal = sedimentos.reduce((s, i) => s + volumeDoDocumento(i.sedimento!.volume), 0);
   const sub = (s: string) => s
     .replace(/\{volume\}/g, volumeTotal > 0 ? `${nVol(volumeTotal)} m³` : "o volume estimado")
     .replace(/\{talhas\}/g, modulos.has("limpeza_torre") ? "02 Talhas" : "01 Talha")
@@ -400,16 +410,17 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const cm = (x: number) => Math.round(x).toLocaleString("pt-BR");
   for (const i of sedimentos) {
     const sd = i.sedimento!;
-    precos.push({ t: "p", texto: `**Estimativa de sedimentos${sedimentos.length > 1 && i.equipamento ? ` – ${i.equipamento}` : ""}:** até ${cm(sd.alturaCm ?? 0)} cm – ${nVol(sd.volume)} m³ (equivalente a ${Math.ceil(sd.volume / 6)} caminhões de 6 m³).` });
+    precos.push({ t: "p", texto: `**Estimativa de sedimentos${sedimentos.length > 1 && i.equipamento ? ` – ${i.equipamento}` : ""}:** até ${cm(sd.alturaCm ?? 0)} cm – ${nVol(volumeDoDocumento(sd.volume))} m³ (equivalente a ${Math.ceil(volumeDoDocumento(sd.volume) / 6)} caminhões de 6 m³).` });
   }
   const lp = linhasDePreco(principais, d);
   const comUnidade = lp.linhas.some((l) => l.unidade === "R$/m³") || !!d.mobDesmobSeparadas;
   const lc = limpo(d.codigoServico);
   precos.push({
-    t: "precos", titulo: servicos, comUnidade, ...(lc ? { comLc: true } : {}),
+    t: "precos", ...(comUnidade ? {} : { titulo: servicos }), comUnidade, ...(lc ? { comLc: true } : {}),
     itens: lp.linhas.map((l, k) => ({ n: String(k + 1), descricao: l.descricao, preco: R$(comUnidade ? l.unitario ?? l.preco : l.preco), ...(comUnidade ? { unidade: l.unidade } : {}), ...(lc ? { lc } : {}) })),
     total: R$(t.preco), rotuloTotal: lp.volume > 0 ? `Total consolidado para ${nVol(lp.volume)} m³` : "Valor total em Reais",
   });
+  if (lp.embutidos.length) precos.push({ t: "p", texto: `O valor do metro cúbico de lodo inclui ${lp.embutidos.join(" e ")}.` });
   if (opcionais.length) {
     precos.push({ t: "p", texto: "**Itens opcionais** (contratados à parte; não estão no valor total acima):" });
     const lo = linhasDePreco(opcionais, { precoPorM3: d.precoPorM3 });
@@ -426,7 +437,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     const s = i.sedimento;
     if (!s || s.volume <= 0) continue;
     const n = (x: number, c = 2) => x.toLocaleString("pt-BR", { maximumFractionDigits: c });
-    obs.push(`${descricaoItem(i)}: considerado o volume de ${n(s.volume)} m³ de sedimentos (área de ${n(s.area ?? 0)} m² × altura média de ${n(s.alturaCm ?? 0)} cm); volume diferente na execução poderá alterar prazo e preço;`);
+    obs.push(`${descricaoItem(i)}: considerado o volume de ${n(volumeDoDocumento(s.volume))} m³ de sedimentos (área de ${n(s.area ?? 0)} m² × altura média de ${n(s.alturaCm ?? 0)} cm); volume diferente na execução poderá alterar prazo e preço;`);
   }
   // Com batimetria e limpeza: a altura medida ajusta prazo e preço (no lugar do texto genérico da biblioteca).
   const comBatimetria = modulos.has("batimetria") && sedimentos.length > 0;
