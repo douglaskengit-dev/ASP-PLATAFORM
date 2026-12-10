@@ -162,7 +162,7 @@ export default function PropostasPage() {
                 </span>
                 <span style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                   {p.preco_total != null && <strong>R$ {formatarMoeda(p.preco_total)}</strong>}
-                  {p.prazo_dias != null && <span className="detalhe">{p.prazo_dias} dias</span>}
+                  {p.prazo_dias != null && <span className="detalhe">{Number(p.prazo_dias).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} dias</span>}
                   {p.margem_total_pct != null && <span className="detalhe">margem {p.margem_total_pct.toLocaleString("pt-BR")}%</span>}
                   {p.estimada && <span className="chip chip-pendente">Estimada</span>}
                   <span className={`chip ${CHIP_SITUACAO[p.situacao] || "chip-neutro"}`}>{ROTULO_SITUACAO_PROPOSTA[p.situacao] || p.situacao}</span>

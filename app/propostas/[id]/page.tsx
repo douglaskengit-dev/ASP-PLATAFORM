@@ -43,6 +43,7 @@ interface ParAlterado { chave: string; rotulo: string; unidade: string; antes: n
 /** Ações que exigem os fretes preenchidos. */
 const BLOQUEIA_FRETE: AcaoProposta[] = ["pedir_aprovacao", "aprovar", "enviar"];
 const R$ = (n: number) => `R$ ${formatarMoeda(n)}`;
+const nDias = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 const pct = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
 const campo = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
 
@@ -252,7 +253,7 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
         <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "baseline" }}>
           <div><span className="detalhe">Preço</span><div style={{ fontSize: 26, fontWeight: 800 }}>{R$(t.preco)}</div></div>
           {t.precoComOpcionais !== t.preco && <div><span className="detalhe">Com opcionais</span><div style={{ fontSize: 18, fontWeight: 700 }}>{R$(t.precoComOpcionais)}</div></div>}
-          <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{t.prazoDias} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${t.prazoComOpcionais} com opcionais)` : ""}</div></div>
+          <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{nDias(t.prazoDias)} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${nDias(t.prazoComOpcionais)} com opcionais)` : ""}</div></div>
           <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.margemPct < t.margemMinima - 0.005 ? "var(--perigo)" : "var(--sucesso)" }}>{t.margemPct < t.margemMinima - 0.005 ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
         </div>
         <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="composicao">Composição do preço</p>
@@ -452,7 +453,7 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
           {i.descricao && <span className="detalhe" style={{ display: "block" }}>{i.descricao}</span>}
           {i.tituloCalculado && <span className="detalhe" style={{ display: "block" }}>Calculado: {i.tituloCalculado}</span>}
         </td>
-        <td>{i.dias}{i.dias !== i.diasCalculados && <span className="detalhe"> (calc. {i.diasCalculados})</span>}{i.diasCusto != null && <span className="detalhe" title="Dias usados no custo, sem arredondar"> (custo {i.diasCusto.toLocaleString("pt-BR", { maximumFractionDigits: 2 })})</span>}</td>
+        <td>{nDias(i.dias)}{i.dias !== i.diasCalculados && <span className="detalhe"> (calc. {nDias(i.diasCalculados)})</span>}{i.diasCusto != null && <span className="detalhe" title="Dias usados no custo, sem arredondar"> (custo {i.diasCusto.toLocaleString("pt-BR", { maximumFractionDigits: 2 })})</span>}</td>
         <td>{pessoas(i.equipe)}</td>
         <td style={{ textAlign: "right" }}>{R$(i.custo)}</td>
         <td style={{ textAlign: "right", fontWeight: 700 }}>{R$(i.preco)}</td>

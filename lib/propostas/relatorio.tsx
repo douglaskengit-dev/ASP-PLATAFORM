@@ -129,7 +129,7 @@ function PaginaProposta(d: DadosRelatorio & { prefixo?: string }) {
             <View key={i.id} style={s.item} wrap>
               <Text style={s.h3}>{n + 1}. {nomeItem(i)}</Text>
               <Text style={[s.fraco, { marginBottom: 3 }]}>
-                {i.dias} dia(s){i.diasCalculados !== i.dias ? ` (calculados ${i.diasCalculados})` : ""} · equipe: {equipeTexto(i)}
+                {qtd(i.dias)} dia(s){i.diasCalculados !== i.dias ? ` (calculados ${qtd(i.diasCalculados)})` : ""} · equipe: {equipeTexto(i)}
                 {i.robo ? " · com robô" : ""}{i.opcional ? " · opcional" : ""}{i.paralelo ? " · em paralelo" : ""}
               </Text>
               <Celulas cab c={["Custo", "Qtd", "Unid.", "Unitário", "Total"]} w={["flex", 40, 40, 66, 70]} />
