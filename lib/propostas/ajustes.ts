@@ -16,7 +16,7 @@ const numOuNull = (v: unknown): number | null | undefined => {
 
 /** Um ajuste muda o cálculo (e por isso exige justificativa)? */
 export const ajusteMudaCalculo = (a: AjusteItem) =>
-  a.dias != null || a.diasIntegracao != null || a.margem != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
+  a.dias != null || a.diasIntegracao != null || a.margem != null || a.margemValor != null || !!a.extras?.length || (!!a.equipe && Object.keys(a.equipe).length > 0)
   || (!!a.sedimento && Object.keys(a.sedimento).length > 0)
   || (!!a.custos && Object.keys(a.custos).length > 0) || a.preco != null;
 
@@ -66,6 +66,11 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
     if (margem != null) {
       if (margem < 0 || margem >= 70) return { erro: "Margem do item deve ficar entre 0% e 70%." };
       r.margem = Math.round(margem * 100) / 100;
+    }
+    const margemValor = numOuNull(a.margemValor);
+    if (margemValor != null) {
+      if (margemValor < 0 || margemValor > 1e9) return { erro: "Margem em R$ do item: informe um valor de 0 para cima." };
+      r.margemValor = Math.round(margemValor * 100) / 100;
     }
     if (a.equipe && typeof a.equipe === "object") {
       const e: Partial<Equipe> = {};

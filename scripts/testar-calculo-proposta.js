@@ -153,10 +153,20 @@ test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)",
   const it = servicos(proposta(q, { ajustes: aj }))[0];
   perto(it.sedimento.volume, 254.08);
   assert.equal(it.sedimento.vazao, 1.2);
-  // Planilha: 35,29 d × 1,15 = 40,58 d (sem arredondar) + 2 de montagem = 42,58; o sistema arredonda para cima: 41 + 2.
+  // Planilha: 35,29 d × 1,15 = 40,58 d + 2 de montagem = 42,58. Prazo: arredondado para cima (41 + 2).
+  // Custo: dias sem arredondar, como na planilha.
   assert.equal(it.sedimento.diasBombeamento, 41);
   assert.equal(it.dias, 43);
-  assert.equal(it.custos.find((c) => c.descricao.startsWith("Cage bag")).qtd, 509); // planilha: 508,17
+  perto(it.diasCusto, 42.58);
+  perto(it.custos.find((c) => c.descricao.startsWith("Cage bag")).qtd, 508.17);
+  perto(it.custos.find((c) => c.descricao.startsWith("Cage bag")).total, 33030.96);
+  perto(it.custos.find((c) => c.descricao.startsWith("Floculante")).total, 16618.70);
+  perto(it.custos.find((c) => c.descricao.startsWith("Polímero")).total, 791.37);
+  perto(it.custos.find((c) => c.descricao.startsWith("Engenheiro sênior")).total, 85165.83);
+  // Dias mudados pelo Comercial: o custo usa os dias informados.
+  const it45 = servicos(proposta(q, { ajustes: { [id]: { ...aj[id], dias: 45 } } }))[0];
+  assert.equal(it45.diasCusto, undefined);
+  assert.equal(it45.custos.find((c) => c.descricao.startsWith("Engenheiro sênior")).qtd, 45);
   assert.ok(it.ajustado);
   assert.ok(it.memoria.some((m) => m.includes("informada pelo Comercial")));
   // Validação: exige justificativa; só em itens de limpeza; limites.
@@ -467,6 +477,43 @@ test("planilha 55MG26: visual sem robô e sem gerador; relatório, rádios e ban
   assert.equal(validarAjustes({ [limp.id]: { andaime: 25000 } }, ids).ajustes[limp.id].andaime, 25000);
   assert.equal(validarAjustes({ [vis.id]: { andaime: 25000 } }, ids).ajustes[vis.id], undefined);
   assert.ok("erro" in validarAjustes({ [limp.id]: { andaime: -1 } }, ids));
+});
+
+test("planilha 55MG26 completa: custos por coluna e preço com margem em R$ (negociação 3%)", () => {
+  const par = { ...P, diaria_mob_engenheiro: 1000, diaria_mob_auxiliar: 350, custo_translado: 500, pct_negociacao: 3 };
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_energia: "nao", seg_banheiro: "nao",
+    seg_integracao: "sim", seg_integracao__detalhe: "1", seg_hora_inicio: "7", seg_hora_fim: "17",
+    equipamentos: [{ tag: "TR-5902", celulas: "12", comprimento: "50", largura: "20", sedimentos: "10" }] } }];
+  const calc = (aj) => calcularProposta({ parametros: par, questionarios: q, distanciaKm: 1900, margemPct: 25, ajustes: aj });
+  const r0 = calc({});
+  const idV = r0.itens.find((i) => i.servico === "visual_batimetria").id, idL = r0.itens.find((i) => i.servico === "limpeza").id;
+  const eq4 = { eng_senior: 1, engenheiro: 1, tecnico: 1, auxiliar: 1 };
+  const aj = {
+    mobilizacao: { fretes: { porFase: true, caminhao: 0, munck: 0, empilhadeira: 0, aereo: 8000 } },
+    mobilizacao_f2: { fretes: { caminhao: 40000, munck: 2000, empilhadeira: 1800, aereo: 8000 }, margemValor: 65000, justificativa: "planilha" },
+    [idV]: { equipe: eq4, dias: 4, margemValor: 60000, justificativa: "planilha" },
+    [idL]: { equipe: eq4, opcional: false, andaime: 25000, sedimento: { area: 996.8, alturaCm: 25.49, vazao: 1.2 }, margemValor: 659000, justificativa: "planilha" },
+  };
+  const v = validarAjustes(aj, new Set(r0.itens.map((i) => i.id).concat("mobilizacao_f2")));
+  assert.ok(!("erro" in v), v.erro);
+  assert.ok("erro" in validarAjustes({ [idV]: { margemValor: 1000 } }, new Set([idV])), "margem em R$ exige justificativa");
+  const r = calc(v.ajustes);
+  const it = (id) => r.itens.find((i) => i.id === id);
+  // Custos: colunas da planilha (centavos de diferença pelo arredondamento por linha).
+  perto(it("mobilizacao").custo, 28070);          // 21.180 + integração 6.890
+  perto(it(idV).custo, 30460);
+  perto(it("mobilizacao_f2").custo, 64980);
+  assert.ok(Math.abs(it(idL).custo - 405212.87) < 0.5, String(it(idL).custo));
+  assert.equal(it(idL).dias, 43);
+  // Preço de venda: (custo + margem) ÷ 0,73.
+  perto(it("mobilizacao_f2").preco, 178054.79);
+  perto(it(idV).preco, 123917.81);
+  assert.ok(Math.abs(it(idL).preco - 1457825.85) < 1, String(it(idL).preco));
+  assert.equal(it(idV).margemValor, 60000);
+  perto(it(idV).margemPct, 48.42);
+  // Preço digitado vale mais que a margem em R$.
+  const rp = calc({ ...v.ajustes, [idV]: { ...v.ajustes[idV], preco: 100000 } });
+  assert.equal(rp.itens.find((i) => i.id === idV).preco, 100000);
 });
 
 test("edição item a item: linhas de custo, preço final e texto do item", () => {
