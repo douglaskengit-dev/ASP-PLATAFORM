@@ -5,7 +5,9 @@ import { recalcular, type QuestionarioDaProposta } from "../api";
 import type { Parametros } from "../calculo";
 import { BLOCOS_PADRAO } from "./blocos-padrao";
 import { montarDocumento } from "./montar";
-import { SECOES_BLOCO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento } from "./tipos";
+import { SECOES_BLOCO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type Imagem } from "./tipos";
+import { MIMES_IMAGEM_ANEXO, RE_ANEXO } from "./arquivos";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 export const DIRETOR_PADRAO: Assinante = { nome: "Eng. Paulo Augusto Martinez", cargo: "Diretor", telefone: "11 4025-2139", celular: "11 9 8193-5612" };
 export const MSG_MIGRACAO_DOCUMENTO = "A proposta para o cliente (Word/PDF) precisa da migração 20261217100000_asp_proposta_documento no Supabase. Peça ao administrador para rodá-la.";
@@ -67,6 +69,18 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
   const ass: Partial<Assinante> = {};
   for (const k of ["nome", "cargo", "telefone", "celular"] as const) { const v = texto(a[k], 120); if (v?.trim()) ass[k] = v.trim(); }
   if (Object.keys(ass).length) out.assinante = ass;
+  if (Array.isArray(b.anexos)) {
+    const vistos = new Set<string>();
+    const lista: { id: string; legenda?: string }[] = [];
+    for (const x of b.anexos.slice(0, 12) as any[]) {
+      const id = typeof x?.id === "string" ? x.id : "";
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id) || vistos.has(id)) continue;
+      vistos.add(id);
+      const l = texto(x?.legenda, 200)?.trim();
+      lista.push({ id, ...(l ? { legenda: l } : {}) });
+    }
+    if (lista.length) out.anexos = lista;
+  }
   if (b.blocos && typeof b.blocos === "object") {
     const bl: Record<string, boolean> = {};
     for (const [id, v] of Object.entries(b.blocos as Record<string, unknown>).slice(0, 300)) if (typeof v === "boolean" && id.length <= 80) bl[id] = v;
@@ -94,6 +108,34 @@ export async function assinanteDe(supabase: SupabaseClient, profile: any, dados:
   };
 }
 
+export interface AnexoDisponivel { id: string; nome: string; tamanho: number; questionarioId: string; doCliente: boolean }
+
+/** Desenhos e fotos (JPEG, PNG, WebP) anexados aos questionários da proposta. */
+export async function anexosDaProposta(questionarios: QuestionarioDaProposta[]): Promise<(AnexoDisponivel & { caminho: string })[]> {
+  const ids = questionarios.map((q) => q.id).filter(Boolean);
+  if (!ids.length) return [];
+  const { data } = await getSupabaseAdmin().from("gp_questionario_anexos")
+    .select("id, nome, mime, tamanho, caminho, questionario_id, enviado_pelo_cliente, criado_em")
+    .in("questionario_id", ids).in("mime", MIMES_IMAGEM_ANEXO).order("criado_em");
+  return ((data || []) as any[]).map((a) => ({
+    id: a.id, nome: a.nome, tamanho: Number(a.tamanho), questionarioId: a.questionario_id, doCliente: !!a.enviado_pelo_cliente, caminho: a.caminho,
+  }));
+}
+
+/** Imagens escolhidas em "Dados do documento": só as que são mesmo dos
+ *  questionários desta proposta, na ordem escolhida. */
+export async function imagensDoCliente(questionarios: QuestionarioDaProposta[], dados: DadosDocumento): Promise<Imagem[]> {
+  if (!dados.anexos?.length) return [];
+  const porId = new Map((await anexosDaProposta(questionarios)).map((a) => [a.id, a]));
+  const out: Imagem[] = [];
+  for (const x of dados.anexos) {
+    const a = porId.get(x.id);
+    const src = a ? `anexo:${a.caminho.replace(/^questionarios\//, "")}` : "";
+    if (a && RE_ANEXO.test(src)) out.push({ src, ...(x.legenda ? { legenda: x.legenda } : {}) });
+  }
+  return out;
+}
+
 /** Monta o documento da proposta salva (p = linha de gp_propostas). */
 export async function documentoDaProposta(supabase: SupabaseClient, p: any, o: { profile: any; data: string; reservar: boolean; dados?: DadosDocumento }): Promise<DocumentoProposta> {
   const [{ data: orgao }, cfg, { blocos }] = await Promise.all([
@@ -115,6 +157,7 @@ export async function documentoDaProposta(supabase: SupabaseClient, p: any, o: {
     validadeDias: p.validade_dias ?? 30, condicoes: p.condicoes ?? null,
     rascunho: !["aprovada", "enviada", "aceita", "aceita_parcial"].includes(p.situacao),
     questionarios, resultado, blocos, dados, diretor: cfg.diretor, assinante: await assinanteDe(supabase, o.profile, dados),
+    imagensCliente: await imagensDoCliente(questionarios, dados),
   });
 }
 

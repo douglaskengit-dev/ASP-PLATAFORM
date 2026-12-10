@@ -16,6 +16,7 @@ interface Info {
   sugestao: Record<string, any>;
   bibliotecaPadrao: boolean;
   blocos: BlocoTela[];
+  anexos?: { id: string; nome: string; tamanho: number; doCliente: boolean }[];
 }
 
 const CAMPOS_TEXTO: { k: string; rotulo: string; sug?: string; largo?: boolean }[] = [
@@ -187,6 +188,28 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
               onChange={(e) => mudar("diasMedicao", e.target.value.replace(/\D/g, "") === "" ? null : Number(e.target.value.replace(/\D/g, "")))} />
             <span className="detalhe">A nota sai sempre: “Para projetos com duração superior a {d.diasMedicao || 30} dias, a Contratada realizará a medição e o faturamento dos serviços a cada período de {d.diasMedicao || 30} dias.”</span>
           </label>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Desenho e imagens do cliente</h3>
+          {(info.anexos || []).length === 0
+            ? <p className="detalhe" style={{ margin: 0 }}>Nenhuma imagem anexada ao questionário. Anexe o desenho do tanque e as fotos em “Fotos e desenhos”, no questionário (JPG, PNG ou WebP; PDF e DWG não entram no documento).</p>
+            : <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {(info.anexos || []).map((a) => {
+                  const lista: { id: string; legenda?: string }[] = Array.isArray(d.anexos) ? d.anexos : [];
+                  const sel = lista.find((x) => x.id === a.id);
+                  return (
+                    <div key={a.id} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", fontSize: 13 }}>
+                      <label style={{ display: "flex", gap: 6, alignItems: "baseline", minWidth: 260, flex: "1 1 260px" }}>
+                        <input type="checkbox" checked={!!sel} disabled={!ed || (!sel && lista.length >= 12)}
+                          onChange={(e) => mudar("anexos", e.target.checked ? [...lista, { id: a.id }] : lista.filter((x) => x.id !== a.id))} />
+                        <span>{a.nome} <span className="detalhe">({Math.max(1, Math.round(a.tamanho / 1024)).toLocaleString("pt-BR")} KB{a.doCliente ? " · enviado pelo cliente" : ""})</span></span>
+                      </label>
+                      {sel ? <input value={sel.legenda || ""} disabled={!ed} maxLength={200} placeholder="Legenda (opcional), ex.: Desenho do tanque" style={{ flex: "1 1 240px" }}
+                        onChange={(e) => mudar("anexos", lista.map((x) => (x.id === a.id ? { ...x, legenda: e.target.value } : x)))} /> : null}
+                    </div>
+                  );
+                })}
+                <span className="detalhe">As imagens marcadas saem no Escopo, depois da tabela do equipamento, duas por linha, na ordem em que foram marcadas.</span>
+              </div>}
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>
           <p className="detalhe" style={{ margin: "0 0 6px" }}>

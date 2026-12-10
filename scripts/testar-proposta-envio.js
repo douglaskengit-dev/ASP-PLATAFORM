@@ -385,6 +385,35 @@ test("Fotos: a foto enviada entra no Word e no PDF (storage simulado)", async ()
   delete require.cache[alvo];
 });
 
+test("Desenho do cliente: anexo do questionário entra no Escopo, depois da tabela (storage simulado)", async () => {
+  const { RE_ANEXO } = require(path.join(RAIZ, "lib/propostas/envio/arquivos.ts"));
+  const Q = "11111111-2222-4333-8444-555555555555";
+  const src = `anexo:${Q}/${FOTO_ID}.png`;
+  assert.ok(RE_ANEXO.test(src));
+  for (const ruim of [`anexo:${Q}/../x.png`, `anexo:${Q}/${FOTO_ID}.pdf`, `anexo:${FOTO_ID}.png`, `anexo:${Q}/${FOTO_ID}.png/..`]) assert.ok(!RE_ANEXO.test(ruim), ruim);
+  // Um PNG maior que o limite de 1600 px: tem de sair reduzido e em JPEG.
+  const sharp = require("sharp");
+  const grande = await sharp({ create: { width: 2400, height: 1200, channels: 4, background: { r: 200, g: 30, b: 30, alpha: 0.5 } } }).png().toBuffer();
+  const alvo = path.join(RAIZ, "lib/processos/arquivos.ts");
+  const pedidos = [];
+  require.cache[alvo] = { id: alvo, filename: alvo, loaded: true, exports: { baixarArquivo: async (c) => { pedidos.push(c); return grande; } } };
+  const doc = exemplo([AGUA], { imagensCliente: [{ src, legenda: "Desenho do tanque" }] });
+  const escopo = doc.secoes.find((s) => /ESCOPO/.test(s.titulo)).elementos;
+  const iTab = escopo.findIndex((e) => e.t === "tabela"), iImg = escopo.findIndex((e) => e.t === "imagens" && e.itens.some((i) => i.src === src));
+  assert.ok(iTab >= 0 && iImg > iTab, "o desenho vem depois da tabela do equipamento");
+  const { lerImagem } = require(path.join(RAIZ, "lib/propostas/envio/arquivos.ts"));
+  const lida = await lerImagem(src);
+  assert.deepEqual(pedidos, [`questionarios/${Q}/${FOTO_ID}.png`]);
+  assert.equal(lida.formato, "jpg");
+  assert.deepEqual([lida.largura, lida.altura], [1600, 800]);
+  const xml = await (await JSZip.loadAsync(await gerarDocxProposta(doc))).file("word/document.xml").async("string");
+  assert.ok(xml.includes("Desenho do tanque"));
+  assert.equal((await gerarPdfEnvio(doc)).subarray(0, 4).toString(), "%PDF");
+  // Sem imagens escolhidas, o Escopo não muda.
+  assert.ok(!JSON.stringify(exemplo([AGUA]).secoes).includes("anexo:"));
+  delete require.cache[alvo];
+});
+
 // ── Prévia de um texto da biblioteca ─────────────────────────────────────
 const { montarPrevia, trocar } = require(path.join(RAIZ, "lib/propostas/envio/montar.ts"));
 

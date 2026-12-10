@@ -461,3 +461,10 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     no pé da página em que a carta termina (PDF e Word). Imagens novas:
     layout da filtragem, decantação e anexos (pau de carga, separador,
     manifold, VRO de limpeza, unidade móvel).
+  - Desenho e imagens do cliente (dez/2026): os anexos do questionário
+    ("Fotos e desenhos") em JPG, PNG ou WebP aparecem em "Dados do documento".
+    Os marcados (`documento_dados.anexos`, até 12, com legenda opcional) saem
+    no Escopo, depois da tabela do equipamento, 2 por linha. Origem
+    `anexo:<questionário>/<arquivo>`; o servidor só aceita anexos dos
+    questionários da própria proposta e reduz a imagem (máx. 1600 px, JPEG).
+    PDF, DWG e HEIC não entram no documento.

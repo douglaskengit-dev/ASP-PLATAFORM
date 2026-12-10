@@ -4,7 +4,7 @@
 import { formatarMoeda } from "@/lib/extenso";
 import { QUESTIONARIOS, colunaVisivel, type Coluna, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
 import { FUNCOES, ROTULO_FUNCAO, type ItemCalculado, type ResultadoCalculo } from "../calculo";
-import { ROTULO_SECAO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type GrupoCheck, type Secao, type SecaoBloco } from "./tipos";
+import { ROTULO_SECAO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type GrupoCheck, type Imagem, type Secao, type SecaoBloco } from "./tipos";
 
 export interface QuestionarioMontagem { id: string; tipo: TipoQuestionario; respostas: Respostas }
 
@@ -28,6 +28,8 @@ export interface EntradaMontagem {
   diretor: Assinante;
   /** Quem gera (nome e cargo do perfil, telefones dos dados). */
   assinante: Assinante;
+  /** Desenhos e fotos do questionário escolhidos para o Escopo. */
+  imagensCliente?: Imagem[];
 }
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -398,6 +400,9 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
       escopo.push({ t: "p", texto: `Área considerada para a limpeza${i.equipamento ? ` – ${i.equipamento}` : ""}: ${nVol(sd.area)} m².` });
     }
   }
+  // Desenho e imagens que o cliente disponibilizou (anexos do questionário): 2 por linha.
+  const doCliente = e.imagensCliente || [];
+  for (let k = 0; k < doCliente.length; k += 2) escopo.push({ t: "imagens", itens: doCliente.slice(k, k + 2) });
   escopo.push(...els("escopo"));
   add("ESCOPO DA PROPOSTA", escopo);
 
