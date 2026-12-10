@@ -4,7 +4,9 @@
 /** Texto com **negrito** entre asteriscos duplos. */
 export type Texto = string;
 
-/** Imagem: "modelo:<arquivo>" (lib/propostas/modelo/imagens). */
+/** Imagem: "modelo:<arquivo>" (lib/propostas/modelo/imagens), "foto:<uuid>"
+ *  (biblioteca) ou "anexo:<questionário>/<arquivo>" (desenho ou foto anexada
+ *  ao questionário). */
 export interface Imagem { src: string; legenda?: string }
 
 export interface LinhaCheck { texto: string; asp: boolean; cliente: boolean }
@@ -132,6 +134,9 @@ export interface DadosDocumento {
   codigoNosTermos?: boolean;
   /** Período da medição/faturamento na nota dos termos, em dias (padrão 30). */
   diasMedicao?: number | null;
+  /** Desenhos e fotos anexados ao questionário que entram no Escopo, depois
+   *  da tabela do equipamento (na ordem escolhida). */
+  anexos?: { id: string; legenda?: string }[];
   /** Observações extras dos preços, uma por linha. */
   observacoes?: string;
   assinante?: Partial<Assinante>;

@@ -39,9 +39,34 @@ export async function lerImagem(src: string): Promise<ImagemLida | null> {
       return null; // falha de rede não fica no cache: tenta de novo na próxima
     }
   }
+  // Desenho ou foto do questionário: reduzido para caber bem no documento.
+  const a = RE_ANEXO.exec(src);
+  if (a) {
+    try {
+      const { baixarArquivo } = await import("@/lib/processos/arquivos");
+      const bruto = await baixarArquivo(`questionarios/${a[1]}`);
+      let dados: Buffer | null = null;
+      try {
+        const sharp = (await import("sharp")).default;
+        dados = await sharp(bruto).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 82 }).toBuffer();
+      } catch {
+        // Sem conversão: usa o arquivo como veio, se for JPEG/PNG de tamanho razoável.
+        dados = bruto.length <= 6 * 1024 * 1024 ? bruto : null;
+      }
+      const t = dados ? tamanhoImagem(dados) : null;
+      if (dados && t) r = { dados, ...t };
+    } catch {
+      return null;
+    }
+  }
   cache.set(src, r);
   return r;
 }
+
+/** "anexo:<id do questionário>/<uuid>.<ext>" (arquivo em questionarios/ no storage). */
+export const RE_ANEXO = /^anexo:([0-9a-f-]{36}\/[0-9a-f-]{36}\.(?:jpg|jpeg|png|webp))$/;
+/** Tipos de anexo do questionário que podem entrar no documento. */
+export const MIMES_IMAGEM_ANEXO = ["image/jpeg", "image/png", "image/webp"];
 
 /** Largura e altura em pixels (PNG: IHDR; JPEG: primeiro marcador SOF). */
 export function tamanhoImagem(b: Buffer): { formato: "jpg" | "png"; largura: number; altura: number } | null {
