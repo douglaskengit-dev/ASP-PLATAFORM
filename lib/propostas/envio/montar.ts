@@ -219,15 +219,75 @@ function juntarChecks(els: Elemento[]): Elemento[] {
   return grupos.length ? [{ t: "check", grupos }] : [];
 }
 
-/** Sugestão de stand-by: preço médio do dia de serviço (em operação) e 70% dele (fora de operação). */
-export function sugestaoStandby(r: ResultadoCalculo): { em: number; fora: number } {
-  const serv = itensDoCliente(r).principais.filter((i) => i.tipo === "servico" && i.dias > 0);
+/** Título sem o "Fase 1:" do questionário (a tabela já diz a fase). */
+const semFase = (t: string) => t.replace(/^fase\s*\d+\s*:\s*/i, "");
+const maiusc = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** Fase do item para o documento (torre e tanque de água com inspeção e limpeza). */
+const faseDoItem = (i: ItemCalculado): 1 | 2 => i.fase ?? (i.servico === "limpeza" ? 2 : 1);
+
+function standbyDe(serv: ItemCalculado[]): { em: number; fora: number } {
   const preco = serv.reduce((s, i) => s + i.preco, 0);
   const dias = serv.reduce((s, i) => s + i.dias, 0);
   if (!dias || !preco) return { em: 0, fora: 0 };
   const cem = (n: number) => Math.round(n / 100) * 100;
   const em = cem(preco / dias);
   return { em, fora: cem(em * 0.7) };
+}
+
+/** Sugestão de stand-by: preço médio do dia de serviço (em operação) e 70% dele
+ *  (fora de operação). Com inspeção (1ª fase) e limpeza (2ª fase), uma por fase:
+ *  em/fora = 1ª fase; fase2 = 2ª fase. */
+export function sugestaoStandby(r: ResultadoCalculo): { em: number; fora: number; fase2?: { em: number; fora: number }; titulos?: [string, string] } {
+  const serv = itensDoCliente(r).principais.filter((i) => i.tipo === "servico" && i.dias > 0);
+  if (!r.podePorFase) return standbyDe(serv);
+  const f1 = serv.filter((i) => faseDoItem(i) === 1), f2 = serv.filter((i) => faseDoItem(i) === 2);
+  if (!f1.length || !f2.length) return standbyDe(serv);
+  const nomes = (l: ItemCalculado[]) => maiusc(Array.from(new Set(l.map((i) => semFase(i.titulo)))).join(", "));
+  return { ...standbyDe(f1), fase2: standbyDe(f2), titulos: [`1ª Fase – ${nomes(f1)}`, `2ª Fase – ${nomes(f2)}`] };
+}
+
+type LinhaPreco = { descricao: string; preco: number; unidade?: string; unitario?: number };
+
+/** Linhas da tabela de preços conforme as opções do documento. */
+export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linhas: LinhaPreco[]; volume: number } {
+  const usados = new Set<string>();
+  const extra = new Map<string, { preco: number; nomes: string[] }>();
+  // Inspeção do mesmo equipamento entra no preço da limpeza.
+  if (d.embutirInspecao) {
+    for (const l of itens.filter((i) => i.tipo === "servico" && i.servico === "limpeza")) {
+      const insp = itens.filter((i) => i.tipo === "servico" && i.servico !== "limpeza" && !i.manual && !usados.has(i.id)
+        && i.questionarioId === l.questionarioId && (i.equipamento || "") === (l.equipamento || ""));
+      if (!insp.length) continue;
+      for (const i of insp) usados.add(i.id);
+      extra.set(l.id, { preco: insp.reduce((s, i) => s + i.preco, 0), nomes: insp.map((i) => semFase(i.titulo).toLowerCase()) });
+    }
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const inicio: LinhaPreco[] = [], meio: LinhaPreco[] = [], fim: LinhaPreco[] = [];
+  let volume = 0;
+  for (const i of itens) {
+    if (usados.has(i.id)) continue;
+    if (i.tipo !== "servico" && d.mobDesmobSeparadas) {
+      const fase = i.fase ? ` (${i.fase}ª fase)` : "";
+      const mob = r2(i.preco / 2);
+      inicio.push({ descricao: `Mobilização${i.integracao?.dias ? " e integração" : ""}${fase}`, preco: mob, unidade: "R$/unidade", unitario: mob });
+      fim.push({ descricao: `Desmobilização${fase}`, preco: r2(i.preco - mob), unidade: "R$/unidade", unitario: r2(i.preco - mob) });
+      continue;
+    }
+    const x = extra.get(i.id);
+    const preco = r2(i.preco + (x?.preco ?? 0));
+    const inclui = x ? ` (inclui ${x.nomes.join(" e ")})` : "";
+    const s = i.sedimento;
+    if (d.precoPorM3 && s && s.volume > 0) {
+      volume += s.volume;
+      const equip = i.equipamento ? ` – ${i.equipamento}` : "";
+      meio.push({ descricao: `Valor do metro cúbico de lodo${equip}${i.descricao ? `: ${i.descricao}` : ""}${inclui}`, preco, unidade: "R$/m³", unitario: r2(preco / s.volume) });
+      continue;
+    }
+    (i.tipo === "servico" ? meio : inicio).push({ descricao: `${descricaoItem(i)}${inclui}`, preco, unidade: "R$/unidade", unitario: preco });
+  }
+  return { linhas: [...inicio, ...meio, ...fim], volume };
 }
 
 export function dataPorExtenso(iso: string): { cidadeData: string; mesAno: string } {
@@ -285,16 +345,21 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   // Preços
   const t = e.resultado.totais;
   const precos: Elemento[] = [{ t: "p", texto: "Apresentamos os preços para execução do projeto, conforme abaixo:" }];
+  const lp = linhasDePreco(principais, d);
+  const comUnidade = lp.linhas.some((l) => l.unidade === "R$/m³") || !!d.mobDesmobSeparadas;
+  const nVol = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
   precos.push({
-    t: "precos", titulo: servicos,
-    itens: principais.map((i, k) => ({ n: String(k + 1), descricao: descricaoItem(i), preco: R$(i.preco) })),
-    total: R$(t.preco), rotuloTotal: "Valor total em Reais",
+    t: "precos", titulo: servicos, comUnidade,
+    itens: lp.linhas.map((l, k) => ({ n: String(k + 1), descricao: l.descricao, preco: R$(comUnidade ? l.unitario ?? l.preco : l.preco), ...(comUnidade ? { unidade: l.unidade } : {}) })),
+    total: R$(t.preco), rotuloTotal: lp.volume > 0 ? `Total consolidado para ${nVol(lp.volume)} m³` : "Valor total em Reais",
   });
   if (opcionais.length) {
     precos.push({ t: "p", texto: "**Itens opcionais** (contratados à parte; não estão no valor total acima):" });
+    const lo = linhasDePreco(opcionais, { precoPorM3: d.precoPorM3 });
+    const u = lo.volume > 0;
     precos.push({
-      t: "precos",
-      itens: opcionais.map((i, k) => ({ n: String(k + 1), descricao: `${descricaoItem(i)} (opcional)`, preco: R$(i.preco) })),
+      t: "precos", comUnidade: u,
+      itens: lo.linhas.map((l, k) => ({ n: String(k + 1), descricao: `${l.descricao} (opcional)`, preco: R$(u ? l.unitario ?? l.preco : l.preco), ...(u ? { unidade: l.unidade } : {}) })),
     });
   }
   const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização, integração e execução dos serviços;`];
@@ -314,14 +379,19 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
 
   // Stand-by
   const sug = sugestaoStandby(e.resultado);
-  const em = d.standbyEmOperacao ?? sug.em;
-  const fora = d.standbyForaOperacao ?? sug.fora;
-  const sb: [string, string][] = [];
-  if (em > 0) sb.push(["Diária de equipe e equipamentos em operação", R$(em)]);
-  if (fora > 0) sb.push(["Diária de equipe e equipamentos fora de operação", R$(fora)]);
-  if (sb.length) add("STAND BY / DIÁRIA EXTRA", [
+  const tabelaSb = (em: number, fora: number, titulo?: string): Elemento[] => {
+    const sb: [string, string][] = [];
+    if (em > 0) sb.push(["Diária de equipe e equipamentos em operação", R$(em)]);
+    if (fora > 0) sb.push(["Diária de equipe e equipamentos fora de operação", R$(fora)]);
+    return sb.length ? [{ t: "valores", linhas: sb, ...(titulo ? { titulo } : {}) }] : [];
+  };
+  const sbEls = sug.fase2 && sug.titulos
+    ? [...tabelaSb(d.standbyEmOperacao ?? sug.em, d.standbyForaOperacao ?? sug.fora, sug.titulos[0]),
+       ...tabelaSb(d.standbyFase2EmOperacao ?? sug.fase2.em, d.standbyFase2ForaOperacao ?? sug.fase2.fora, sug.titulos[1])]
+    : tabelaSb(d.standbyEmOperacao ?? sug.em, d.standbyForaOperacao ?? sug.fora);
+  if (sbEls.length) add("STAND BY / DIÁRIA EXTRA", [
     { t: "p", texto: "Na ocorrência de imprevistos não motivados pela ASP que impossibilitem ou interrompam a continuidade dos serviços, será cobrada diária extra conforme tabela abaixo:" },
-    { t: "valores", linhas: sb },
+    ...sbEls,
   ]);
 
   // Termos e condições

@@ -45,6 +45,7 @@ for (const f of ["20261204100000_asp_precificacao_parametros.sql", "202612071000
 const DIRETOR = { nome: "Eng. Paulo Augusto Martinez", cargo: "Diretor", telefone: "11 4025-2139", celular: "11 9 8193-5612" };
 const VENDAS = { nome: "Analista de Vendas Teste", cargo: "Analista de Vendas", telefone: "11 4025-2139", celular: "11 9 0000-0000" };
 
+const exemploBase = (...a) => exemplo(...a);
 function exemplo(questionarios, extra = {}) {
   const resultado = calcularProposta({ parametros: P, questionarios, distanciaKm: 100, margemPct: 25 });
   return montarDocumento({
@@ -113,6 +114,60 @@ test("preços: total do cálculo e stand-by sugerido", () => {
   const t = textoDe(doc2);
   assert.match(t, /R\$ 5\.000,00/);
   assert.match(t, /50% na assinatura/);
+});
+
+test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, R$/m³ com a inspeção dentro", async () => {
+  // Limpeza da torre vem opcional (depende da batimetria): aqui o cliente contrata tudo.
+  const r0 = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 100, margemPct: 25 });
+  const ajustes = { [r0.itens.find((i) => i.servico === "limpeza").id]: { opcional: false } };
+  const r = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 100, margemPct: 25, ajustes });
+  const exemplo = (qs, extra) => exemploBase(qs, { resultado: r, ...extra });
+  const mob = r.itens.find((i) => i.id === "mobilizacao");
+  const limp = r.itens.find((i) => i.servico === "limpeza");
+  const insp = r.itens.filter((i) => i.tipo === "servico" && i.servico !== "limpeza");
+  assert.ok(insp.length && limp.sedimento.volume > 0);
+  const dados = { mobDesmobSeparadas: true, precoPorM3: true, embutirInspecao: true };
+  const doc = exemplo([TORRE], { dados });
+  const tab = doc.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((e) => e.t === "precos");
+  const moeda = (n) => `R$ ${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  assert.equal(tab.comUnidade, true);
+  assert.deepEqual(tab.itens.map((i) => i.unidade), ["R$/unidade", "R$/m³", "R$/unidade"]);
+  assert.match(tab.itens[0].descricao, /^Mobilização/);
+  assert.match(tab.itens[2].descricao, /^Desmobilização/);
+  const metade = Math.round(mob.preco / 2 * 100) / 100;
+  assert.equal(tab.itens[0].preco, moeda(metade));
+  assert.equal(tab.itens[2].preco, moeda(Math.round((mob.preco - metade) * 100) / 100));
+  // m³: limpeza + inspeção do mesmo equipamento, dividido pelo volume.
+  const precoM3 = Math.round((limp.preco + insp.reduce((s, i) => s + i.preco, 0)) / limp.sedimento.volume * 100) / 100;
+  assert.equal(tab.itens[1].preco, moeda(precoM3));
+  assert.match(tab.itens[1].descricao, /inclui/);
+  assert.match(tab.rotuloTotal, /^Total consolidado para .* m³$/);
+  assert.equal(tab.total, moeda(r.totais.preco), "o total não muda");
+  // Limpeza opcional: R$/m³ na tabela dos opcionais; a inspeção fica na principal.
+  const op = exemploBase([TORRE], { dados }).secoes.find((s) => s.titulo === "PREÇOS").elementos.filter((e) => e.t === "precos");
+  assert.equal(op.length, 2);
+  assert.deepEqual(op[1].itens.map((i) => i.unidade), ["R$/m³"]);
+  assert.ok(!op[1].itens[0].descricao.includes("inclui"));
+  // Sem as opções: tabela como antes.
+  const antes = exemplo([TORRE]).secoes.find((s) => s.titulo === "PREÇOS").elementos.find((e) => e.t === "precos");
+  assert.equal(antes.comUnidade, false);
+  assert.equal(antes.itens.length, r.itens.filter((i) => !i.removido && !i.opcional).length);
+  // Stand-by por fase.
+  const sbEls = doc.secoes.find((s) => s.titulo.startsWith("STAND BY")).elementos.filter((e) => e.t === "valores");
+  assert.equal(sbEls.length, 2);
+  assert.match(sbEls[0].titulo, /^1ª Fase/);
+  assert.match(sbEls[1].titulo, /^2ª Fase/);
+  const sb = sugestaoStandby(r);
+  assert.ok(sb.fase2.em > 0 && sb.fase2.fora < sb.fase2.em);
+  const doc2 = exemplo([TORRE], { dados: { ...dados, standbyFase2EmOperacao: 46200, standbyFase2ForaOperacao: 32400 } });
+  assert.match(textoDe(doc2), /R\$ 46\.200,00/);
+  // Word e PDF geram com a coluna de unidade.
+  const docx = await gerarDocxProposta(doc);
+  const xml = await (await JSZip.loadAsync(docx)).file("word/document.xml").async("string");
+  assert.match(xml, /Unidade de Medida/);
+  assert.match(xml, /R\$\/m³/);
+  const pdf = await gerarPdfEnvio(doc);
+  assert.ok(pdf.length > 1000);
 });
 
 test("biblioteca: bloco ligado/desligado à mão", () => {

@@ -56,9 +56,11 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
     const v = texto(b[k], 3000);
     if (v?.trim()) out[k] = v.trim();
   }
-  const em = n(b.standbyEmOperacao), fora = n(b.standbyForaOperacao);
-  if (em != null) out.standbyEmOperacao = em;
-  if (fora != null) out.standbyForaOperacao = fora;
+  for (const k of ["standbyEmOperacao", "standbyForaOperacao", "standbyFase2EmOperacao", "standbyFase2ForaOperacao"] as const) {
+    const v = n(b[k]);
+    if (v != null) out[k] = v;
+  }
+  for (const k of ["precoPorM3", "mobDesmobSeparadas", "embutirInspecao"] as const) if (b[k] === true) out[k] = true;
   const a = (b.assinante && typeof b.assinante === "object" ? b.assinante : {}) as Record<string, unknown>;
   const ass: Partial<Assinante> = {};
   for (const k of ["nome", "cargo", "telefone", "celular"] as const) { const v = texto(a[k], 120); if (v?.trim()) ass[k] = v.trim(); }

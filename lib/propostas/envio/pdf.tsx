@@ -159,13 +159,15 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
         <View style={s.tr}>
           <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>Item</Celula>
-          <Celula larg="67%" fundo={AZUL} alinhar="center" negrito>Descrição</Celula>
-          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>Preço do Item</Celula>
+          <Celula larg={e.comUnidade ? "53%" : "67%"} fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
+          {e.comUnidade ? <Celula larg="14%" fundo={AZUL} alinhar="center" negrito>Unidade de Medida</Celula> : null}
+          <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Preço Unitário" : "Preço do Item"}</Celula>
         </View>
         {e.itens.map((i, k) => (
           <View key={k} style={s.tr} wrap={false}>
             <Celula larg="8%" alinhar="center">{i.n}</Celula>
-            <Celula larg="67%">{i.descricao}</Celula>
+            <Celula larg={e.comUnidade ? "53%" : "67%"}>{i.descricao}</Celula>
+            {e.comUnidade ? <Celula larg="14%" alinhar="center">{i.unidade || ""}</Celula> : null}
             <Celula larg="25%" alinhar="right">{i.preco}</Celula>
           </View>
         ))}
@@ -176,10 +178,13 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         </View> : null}
       </View>;
     case "valores":
-      return <View style={s.tab} wrap={false}>
-        {e.linhas.map(([a, b], k) => (
-          <View key={k} style={s.tr}><Celula larg="70%" negrito>{a}</Celula><Celula larg="30%" alinhar="right" negrito>{b}</Celula></View>
-        ))}
+      return <View wrap={false}>
+        {e.titulo ? <Text style={[s.b, { marginTop: 4, marginBottom: 4 }]}>{e.titulo}</Text> : null}
+        <View style={s.tab}>
+          {e.linhas.map(([a, b], k) => (
+            <View key={k} style={s.tr}><Celula larg="70%" negrito>{a}</Celula><Celula larg="30%" alinhar="right" negrito>{b}</Celula></View>
+          ))}
+        </View>
       </View>;
   }
 }

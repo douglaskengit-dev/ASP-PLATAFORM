@@ -329,6 +329,16 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   opcionais", prazo, validade (dias, padrão 30) e condições (texto livre). Não
   mostra custo, margem nem memória. Itens removidos e itens fixos de valor
   zero ficam de fora. Antes da aprovação sai marcado "RASCUNHO".
+- Tabela de preços (opções do documento, `documento_dados`; `linhasDePreco` em
+  `lib/propostas/envio/montar.ts`), sem mudar o total: mobilização e
+  desmobilização em linhas separadas (metade cada; com fases, uma dupla por
+  fase); limpeza em R$/m³ (preço do item ÷ volume de sedimentos, total
+  "consolidado para X m³"); inspeção do mesmo questionário e equipamento
+  somada ao preço da limpeza (só entre itens principais). Com unidade, a
+  tabela tem a coluna "Unidade de Medida" e o preço é o unitário.
+- Stand-by: preço médio do dia de serviço e 70% dele (arredondados a R$ 100);
+  com inspeção (1ª fase) e limpeza (2ª fase), uma tabela por fase, cada uma
+  editável pelo Comercial.
 - Resposta do cliente (9.7), migração `20261210100000_asp_propostas_resposta`:
   em "enviada", **Registrar resposta do cliente** marca os serviços aceitos
   (`resultadoDaResposta` em `lib/propostas/fluxo.ts`). Todos os principais →

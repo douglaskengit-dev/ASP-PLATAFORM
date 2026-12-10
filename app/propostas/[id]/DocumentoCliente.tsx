@@ -137,16 +137,31 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
               <span className="detalhe">Observações dos preços (uma por linha)</span>
               <textarea value={d.observacoes || ""} disabled={!ed} rows={3} maxLength={3000} placeholder="Ex.: Estamos considerando trabalhar aos sábados;" onChange={(e) => mudar("observacoes", e.target.value)} />
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="detalhe">Stand-by em operação (R$/dia)</span>
-              <input value={d.standbyEmOperacao ?? ""} disabled={!ed} inputMode="decimal" placeholder={`Sugestão: ${Number(s.standbyEmOperacao || 0).toLocaleString("pt-BR")}`}
-                onChange={(e) => mudar("standbyEmOperacao", e.target.value === "" ? null : e.target.value.replace(/\./g, "").replace(",", "."))} />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span className="detalhe">Stand-by fora de operação (R$/dia)</span>
-              <input value={d.standbyForaOperacao ?? ""} disabled={!ed} inputMode="decimal" placeholder={`Sugestão: ${Number(s.standbyForaOperacao || 0).toLocaleString("pt-BR")}`}
-                onChange={(e) => mudar("standbyForaOperacao", e.target.value === "" ? null : e.target.value.replace(/\./g, "").replace(",", "."))} />
-            </label>
+            {([
+              ["standbyEmOperacao", "em operação", 0], ["standbyForaOperacao", "fora de operação", 0],
+              ...(s.standbyTitulos ? [["standbyFase2EmOperacao", "em operação", 1], ["standbyFase2ForaOperacao", "fora de operação", 1]] : []),
+            ] as [string, string, number][]).map(([k, rot, f]) => (
+              <label key={k} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span className="detalhe">Stand-by {rot} (R$/dia){s.standbyTitulos ? ` · ${s.standbyTitulos[f]}` : ""}</span>
+                <input value={d[k] ?? ""} disabled={!ed} inputMode="decimal" placeholder={`Sugestão: ${Number(s[k] || 0).toLocaleString("pt-BR")}`}
+                  onChange={(e) => mudar(k, e.target.value === "" ? null : e.target.value.replace(/\./g, "").replace(",", "."))} />
+              </label>
+            ))}
+          </div>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Tabela de preços</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            {([
+              ["mobDesmobSeparadas", "Mobilização e desmobilização em linhas separadas (metade do preço da mobilização em cada uma)", true],
+              ["precoPorM3", "Limpeza em R$/m³ de lodo, com o total consolidado para o volume", !!s.temSedimento],
+              ["embutirInspecao", "Inspeção (visual, batimetria) dentro do preço da limpeza do mesmo equipamento", !!s.temInspecaoComLimpeza],
+            ] as [string, string, boolean][]).filter(([, , ok]) => ok).map(([k, rot]) => (
+              <label key={k} style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13 }}>
+                <input type="checkbox" checked={d[k] === true} disabled={!ed} onChange={(e) => mudar(k, e.target.checked || null)} />
+                <span>{rot}</span>
+              </label>
+            ))}
+            <span className="detalhe">O total da proposta não muda: só a forma de apresentar os preços ao cliente.</span>
           </div>
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>

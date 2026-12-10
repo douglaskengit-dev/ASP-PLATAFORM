@@ -23,7 +23,9 @@ export type Elemento =
   /** Até 3 imagens lado a lado, com legenda em cada uma e/ou embaixo. */
   | { t: "imagens"; itens: Imagem[]; legenda?: string }
   | { t: "check"; grupos: GrupoCheck[] }
-  | { t: "precos"; titulo?: string; itens: { n: string; descricao: string; preco: string }[]; total?: string; rotuloTotal?: string }
+  | { t: "precos"; titulo?: string; itens: { n: string; descricao: string; preco: string; unidade?: string }[]; total?: string; rotuloTotal?: string;
+      /** Com a coluna "Unidade de medida" (preço unitário: R$/unidade, R$/m³). */
+      comUnidade?: boolean }
   /** Tabela de 2 colunas (stand-by: descrição / valor). */
   | { t: "valores"; titulo?: string; linhas: [string, string][] }
   /** Item dos termos: título em negrito + valor com marcador (11.1 Início dos serviços / A combinar). */
@@ -106,6 +108,17 @@ export interface DadosDocumento {
   /** Diárias de stand-by (R$). Em branco = sugestão do sistema. */
   standbyEmOperacao?: number | null;
   standbyForaOperacao?: number | null;
+  /** Stand-by da 2ª fase (limpeza), quando a proposta tem as duas fases.
+   *  Nesse caso os dois campos acima valem para a 1ª fase. */
+  standbyFase2EmOperacao?: number | null;
+  standbyFase2ForaOperacao?: number | null;
+  /** Tabela de preços: limpeza em R$/m³ de lodo (com o total para o volume). */
+  precoPorM3?: boolean;
+  /** Tabela de preços: mobilização e desmobilização em linhas separadas (metade cada). */
+  mobDesmobSeparadas?: boolean;
+  /** Tabela de preços: inspeção (visual, batimetria) do mesmo equipamento
+   *  dentro do preço da limpeza. */
+  embutirInspecao?: boolean;
   /** Observações extras dos preços, uma por linha. */
   observacoes?: string;
   assinante?: Partial<Assinante>;
