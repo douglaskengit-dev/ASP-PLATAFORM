@@ -241,7 +241,7 @@ function adicionarProposta(folhas: Folha[], d: DadosPlanilha, nomes: NomesFolhas
     if (it.nota) M.add(["Nota", it.nota]);
     const aj = d.ajustes[it.id];
     if (aj?.justificativa) M.add([{ v: "Ajuste", forte: true }, { v: aj.justificativa, forte: true }]);
-    if (it.ajustado && it.diasCalculados !== it.dias) M.add(["Dias", `calculados ${it.diasCalculados}, usados ${it.dias}`]);
+    if (it.ajustado && it.diasCalculados !== it.dias) M.add(["Dias", `calculados ${it.diasCalculados.toLocaleString("pt-BR")}, usados ${it.dias.toLocaleString("pt-BR")}`]);
     M.add();
   });
   if (d.resultado.avisos.length) { M.add(["Avisos da proposta"], "item"); for (const a of d.resultado.avisos) M.add(["", a], "aviso"); }
