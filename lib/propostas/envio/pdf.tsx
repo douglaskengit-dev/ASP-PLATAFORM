@@ -97,15 +97,35 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         <Text style={[s.b, { marginTop: 6, marginBottom: 2 }]}>{sec}.{++cont.n} {e.titulo}</Text>
         <View style={s.li}><Text style={s.bullet}>•</Text><Text style={s.liTxt}>{e.valor}</Text></View>
       </View>;
-    case "ficha":
+    case "ficha": {
+      const fotos = (e.imagens || []).filter((i) => imgs.get(i.src)).slice(0, 2);
+      // Linha sem valor = subtítulo dentro da ficha.
+      const linhas = e.linhas.map(([a, b], k) => (b
+        ? <View key={k} style={{ flexDirection: "row", marginBottom: 1.5 }}>
+            <Text style={[s.b, { width: fotos.length ? "42%" : "37%" }]}>{a}{a.endsWith(":") ? "" : ":"}</Text><Text style={{ flex: 1 }}>{b}</Text>
+          </View>
+        : <Text key={k} style={[s.b, { marginTop: k ? 5 : 0, marginBottom: 2 }]}>{a}</Text>));
       return <View style={{ marginBottom: 8 }} wrap={false}>
         {e.titulo ? <Text style={[s.b, { marginBottom: 2 }]}>{e.titulo}</Text> : null}
-        {e.linhas.map(([a, b], k) => (
-          <View key={k} style={{ flexDirection: "row", marginBottom: 1.5 }}>
-            <Text style={[s.b, { width: "37%" }]}>{a}{a.endsWith(":") ? "" : ":"}</Text><Text style={{ flex: 1 }}>{b}</Text>
+        {fotos.length ? <View style={{ flexDirection: "row" }}>
+          <View style={{ width: "60%", paddingRight: 8 }}>{linhas}</View>
+          {/* Fotos ao lado das características. */}
+          <View style={{ width: "40%", alignItems: "center", justifyContent: "center" }}>
+            {fotos.map((i, k) => {
+              const im = imgs.get(i.src)!;
+              // A foto acompanha a altura das características (ficha curta = foto menor).
+              const maxA = fotos.length > 1 ? 105 : Math.max(75, Math.min(150, e.linhas.length * 13 + 10));
+              let w = 195, h = (w * im.altura) / im.largura;
+              if (h > maxA) { h = maxA; w = (h * im.largura) / im.altura; }
+              return <View key={k} style={{ alignItems: "center", marginBottom: k < fotos.length - 1 ? 5 : 0 }}>
+                <Image src={{ data: im.dados, format: im.formato }} style={{ width: w, height: h }} />
+                {i.legenda ? <Text style={s.legenda}>{i.legenda}</Text> : null}
+              </View>;
+            })}
           </View>
-        ))}
+        </View> : linhas}
       </View>;
+    }
     case "tabela": {
       const n = e.cab.length;
       const soma = e.larguras?.length === n ? e.larguras.reduce((a, b) => a + b, 0) : 0;
@@ -215,6 +235,8 @@ function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; l
   const c = d.capa;
   const linhasCapa: [string, string][] = [["Att.:", c.att], ["Tel.:", c.tel], ["E-mail:", c.email]].filter(([, v]) => v) as [string, string][];
   const nAss = d.assinantes.length;
+  // Altura reservada no pé da carta para as assinaturas (nome + até 3 linhas).
+  const altAss = Math.max(0, ...d.assinantes.map((a) => 1 + [a.cargo, a.telefone, a.celular].filter(Boolean).length)) * 12 + 8;
   return (
     <Document title={c.titulo} author="ASP Serviços Industriais Ltda.">
       {!soSecoes && <>
@@ -240,7 +262,7 @@ function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; l
         <Text style={s.confTxt}>O conteúdo desta proposta é estritamente confidencial, e não deverá ser repassado a terceiros sem a autorização por escrito da ASP Serviços Industriais Ltda.</Text>
       </Page>
 
-      <Page size="A4" style={s.pagina}>
+      <Page size="A4" style={[s.pagina, { paddingBottom: 88 + altAss }]}>
         <Moldura logos={logos} rascunho={d.rascunho} />
         <Text style={{ textAlign: "right", marginBottom: 16 }}>{d.carta.cidadeData}</Text>
         <Text>À</Text>
@@ -248,17 +270,26 @@ function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; l
         {d.carta.att ? <Text style={[s.b, { marginBottom: 10 }]}>Att. {d.carta.att}</Text> : null}
         <Text style={{ marginBottom: 12 }}>{d.carta.saudacao}</Text>
         <Text style={[s.b, { marginBottom: 12, textAlign: "justify" }]}>{d.carta.ref}</Text>
-        <Elementos els={d.carta.elementos} sec={0} cont={{ n: 0 }} imgs={imgs} />
-        <Text style={{ marginTop: 12, marginBottom: 30 }}>{d.carta.fecho}</Text>
-        <View style={{ flexDirection: "row", justifyContent: "space-between" }} wrap={false}>
-          {d.assinantes.map((a, k) => {
-            const al = nAss > 1 && k === nAss - 1 ? "right" : "left";
-            return <View key={k} style={{ width: `${100 / nAss}%` }}>
-              <Text style={[s.b, { textAlign: al }]}>{a.nome}</Text>
-              {[a.cargo, a.telefone, a.celular].filter(Boolean).map((v, j) => <Text key={j} style={{ textAlign: al }}>{v}</Text>)}
-            </View>;
-          })}
+        <Elementos els={d.carta.elementos.slice(0, -1)} sec={0} cont={{ n: 0 }} imgs={imgs} />
+        {/* O fecho não fica sozinho numa página: vai junto com o último parágrafo. */}
+        <View wrap={false}>
+          <Elementos els={d.carta.elementos.slice(-1)} sec={0} cont={{ n: 0 }} imgs={imgs} />
+          <Text style={{ marginTop: 12 }}>{d.carta.fecho}</Text>
         </View>
+        {/* Assinatura sempre no pé da página em que a carta termina (a página
+            reserva esse espaço no paddingBottom). */}
+        <View fixed style={{ position: "absolute", left: 42, right: 42, bottom: 88 }}
+          render={(pg) => (pg.subPageNumber === (pg as { subPageTotalPages?: number }).subPageTotalPages
+            ? <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                {d.assinantes.map((a, k) => {
+                  const al = nAss > 1 && k === nAss - 1 ? "right" : "left";
+                  return <View key={k} style={{ width: `${100 / nAss}%` }}>
+                    <Text style={[s.b, { textAlign: al }]}>{a.nome}</Text>
+                    {[a.cargo, a.telefone, a.celular].filter(Boolean).map((v, j) => <Text key={j} style={{ textAlign: al }}>{v}</Text>)}
+                  </View>;
+                })}
+              </View>
+            : null)} />
       </Page>
       </>}
 
@@ -278,7 +309,10 @@ function Pdf({ d, imgs, logos, soSecoes }: { d: DocumentoProposta; imgs: Imgs; l
 
 function fontes(d: DocumentoProposta): string[] {
   const out = new Set<string>();
-  const ver = (e: Elemento) => { if (e.t === "imagens") e.itens.forEach((i) => out.add(i.src)); };
+  const ver = (e: Elemento) => {
+    if (e.t === "imagens") e.itens.forEach((i) => out.add(i.src));
+    if (e.t === "ficha") (e.imagens || []).forEach((i) => out.add(i.src));
+  };
   d.carta.elementos.forEach(ver);
   d.secoes.forEach((x) => x.elementos.forEach(ver));
   return Array.from(out);

@@ -9,6 +9,7 @@ import type { Bloco, Elemento, GrupoCheck } from "./tipos";
 const p = (texto: string): Elemento => ({ t: "p", texto });
 const lista = (...itens: string[]): Elemento => ({ t: "lista", itens });
 const sub = (texto: string): Elemento => ({ t: "sub", texto });
+const foto = (src: string, legenda?: string) => ({ src: `modelo:${src}.jpg`, ...(legenda ? { legenda } : {}) });
 const img = (legenda: string | undefined, ...itens: [string, string?][]): Elemento =>
   ({ t: "imagens", itens: itens.map(([src, l]) => ({ src: `modelo:${src}.jpg`, ...(l ? { legenda: l } : {}) })), ...(legenda ? { legenda } : {}) });
 const check = (...grupos: [string, [string, "asp" | "cliente" | "ambos"][]][]): Elemento => ({
@@ -97,8 +98,7 @@ export const BLOCOS_PADRAO: Bloco[] = [
   // ── Dados dos equipamentos ───────────────────────────────────────────────
   b("equip-vro-inspecao", "equipamentos", ["vro_inspecao"], [
     sub("VRO para inspeção visual e batimetria"),
-    img(undefined, ["vro-inspecao-1"], ["vro-inspecao-2"]),
-    { t: "ficha", linhas: [
+    { t: "ficha", imagens: [foto("vro-inspecao-1"), foto("vro-inspecao-2")], linhas: [
       ["Profundidade", "152 m (500 feet)"],
       ["Profundímetro", "Calibrado em metros ou pés com resolução de 0,1 unidade"],
       ["Dimensões", "35,5 cm comprimento / 22,5 cm largura / 22,9 cm altura"],
@@ -118,8 +118,7 @@ export const BLOCOS_PADRAO: Bloco[] = [
   ]),
   b("equip-vro-limpeza", "equipamentos", ["vro_limpeza"], [
     sub("VRO para limpeza"),
-    img(undefined, ["vro-limpeza-grande"]),
-    { t: "ficha", linhas: [
+    { t: "ficha", imagens: [foto("vro-limpeza-grande")], linhas: [
       ["Dimensões", "800 x 800 x 600 mm"],
       ["Peso", "100 kg (VRO e mangote)"],
       ["Tensão de entrada", "460 Volts AC 15 A 50/60 Hz"],
@@ -138,8 +137,7 @@ export const BLOCOS_PADRAO: Bloco[] = [
   // Opcional (sem módulo): ligar na proposta quando o tanque for pequeno.
   b("equip-vro-limpeza-compacto", "equipamentos", [], [
     sub("VRO para limpeza (compacto)"),
-    img(undefined, ["vro-limpeza-pequeno"]),
-    { t: "ficha", linhas: [
+    { t: "ficha", imagens: [foto("vro-limpeza-pequeno")], linhas: [
       ["Dimensões", "650 x 400 x 400 mm"],
       ["Peso", "35 kg"],
       ["Tensão de entrada", "220 V"],
@@ -154,17 +152,18 @@ export const BLOCOS_PADRAO: Bloco[] = [
   ]),
   b("equip-torre-separacao", "equipamentos", ["limpeza_torre"], [
     sub("Separação de resíduos e dosagem de produtos"),
-    { t: "ficha", titulo: "Misturador de polímero", linhas: [["Reservatório", "IBC 1000 l"], ["Motor", "WEG 1,0 cv 380 V"]] },
-    { t: "ficha", titulo: "Bomba dosadora de polímero", linhas: [["Tensão", "380 V"], ["Vazão", "400 l/h"], ["Pressão", "4 bar"]] },
-    { t: "ficha", titulo: "Bomba dosadora de coagulante", linhas: [["Tensão", "220 V"], ["Vazão", "20 l/h"], ["Pressão", "2 bar"]] },
-    { t: "ficha", titulo: "Separador de resíduos", linhas: [["Diâmetro", "12”"], ["Material", "Aço carbono"], ["Conexão de entrada", "DN 3”"], ["Conexão de saída", "DN 3”"], ["Válvula de dreno", "DN 4”"]] },
-    img(undefined, ["torre-separador", "Separador de resíduos sólidos"]),
-    { t: "ficha", titulo: "Manifold", linhas: [["Conexão de entrada", "DN 3”"], ["Conexões de saída", "DN 2” (10 saídas)"]] },
+    // Linha sem valor = subtítulo dentro da ficha (a foto fica ao lado do conjunto).
+    { t: "ficha", imagens: [foto("torre-ibc")], linhas: [
+      ["Misturador de polímero", ""], ["Reservatório", "IBC 1000 l"], ["Motor", "WEG 1,0 cv 380 V"],
+      ["Bomba dosadora de polímero", ""], ["Tensão", "380 V"], ["Vazão", "400 l/h"], ["Pressão", "4 bar"],
+      ["Bomba dosadora de coagulante", ""], ["Tensão", "220 V"], ["Vazão", "20 l/h"], ["Pressão", "2 bar"],
+    ] },
+    { t: "ficha", titulo: "Separador de resíduos", imagens: [foto("torre-separador")], linhas: [["Diâmetro", "12”"], ["Material", "Aço carbono"], ["Conexão de entrada", "DN 3”"], ["Conexão de saída", "DN 3”"], ["Válvula de dreno", "DN 4”"]] },
+    { t: "ficha", titulo: "Manifold", imagens: [foto("torre-manifold")], linhas: [["Conexão de entrada", "DN 3”"], ["Conexões de saída", "DN 2” (10 saídas)"]] },
   ]),
   b("equip-unidade-movel", "equipamentos", ["vro"], [
     sub("Unidade móvel de inspeção"),
-    { t: "ficha", linhas: [["Tensão de entrada", "380 V (3F + N + T)"], ["Largura", "2,0 m"], ["Comprimento", "3,5 m"], ["Altura", "2,87 m"]] },
-    img(undefined, ["unidade-movel", "Unidade móvel de inspeção/Sala de inspeção"]),
+    { t: "ficha", imagens: [foto("unidade-movel", "Unidade móvel de inspeção/Sala de inspeção")], linhas: [["Tensão de entrada", "380 V (3F + N + T)"], ["Largura", "2,0 m"], ["Comprimento", "3,5 m"], ["Altura", "2,87 m"]] },
   ]),
   b("equip-costado", "equipamentos", ["costado"], [
     sub("VRO para limpeza de costado"),
@@ -230,6 +229,7 @@ export const BLOCOS_PADRAO: Bloco[] = [
     sub("Filtragem e reaproveitamento da água"),
     p("A água removida durante o procedimento de limpeza poderá ser descartada em local designado pelo cliente, ou poderá ser filtrada em bags filtrantes. O bag conterá a sujeira e irá filtrar a água, que pode retornar ao reservatório ou ser descartada na galeria de águas pluviais."),
     p("O cliente é responsável por preparar um espaço adequado para o posicionamento dos cagebags, bem como um poço onde a água será armazenada e retornada para o reservatório. Será necessária uma área para desidratação dos cagebags até o seu destino final. O detalhamento do projeto será enviado após o pedido de compras."),
+    img("Imagem ilustrativa", ["torre-filtragem-layout"]),
     sub("Cagebags filtrantes"),
     p("Os cagebags serão utilizados para armazenar e desidratar os sedimentos retirados durante o processo de limpeza."),
     p("Eles têm a capacidade de reter até 80% dos sedimentos removidos. O percentual de retenção pode variar de acordo com a granulometria do sedimento que permeia pelo tecido filtrante; sedimentos muito finos tendem a reduzir o percentual de retenção. Antes da definição do tecido a ser utilizado, será necessário coletar uma amostra do sedimento presente no reservatório."),
@@ -239,6 +239,10 @@ export const BLOCOS_PADRAO: Bloco[] = [
     p("Os coagulantes e os polímeros (floculantes) foram desenvolvidos para clarificação de água. Os coagulantes têm como objetivo unir as partículas em suspensão, formando pequenos coágulos; em seguida, o polímero/floculante transforma os pequenos coágulos em flocos maiores, que sedimentam de forma mais rápida."),
     p("Quem determina os produtos a serem utilizados, bem como suas dosagens, são os próprios efluentes, através de ensaios “jar test”. Para isso, é necessária uma amostra do lodo presente no ativo. Principais benefícios:"),
     lista("Clarificação da água;", "Formação de flocos mais rígidos e pesados;", "Velocidade na decantação do lodo;", "Melhor rendimento do geobag/cagebag."),
+    p("Abaixo, apresentamos os resultados obtidos com a adição de coagulante e polímero/floculante."),
+    img(undefined, ["decantacao-1"], ["decantacao-2"], ["decantacao-3"]),
+    img(undefined, ["decantacao-4"], ["decantacao-5"], ["decantacao-6"]),
+    img("Decantação do sedimento com coagulante e polímero/floculante", ["decantacao-7"], ["decantacao-8"], ["decantacao-9"]),
   ]),
   b("escopo-produto", "escopo", ["insp_produto", "ut_fundo"], [
     sub("Inspeção do tanque"),
@@ -515,5 +519,14 @@ export const BLOCOS_PADRAO: Bloco[] = [
   // ── Fotos no final ───────────────────────────────────────────────────────
   b("anexo-vro", "anexos", ["vro_inspecao"], [
     img("VRO para inspeção visual e batimetria", ["vro-operacao-1"], ["vro-operacao-2"]),
+  ]),
+  b("anexo-limpeza", "anexos", ["vro_limpeza"], [
+    img(undefined, ["anexo-vro-sedimento", "VRO de limpeza em cima do sedimento"], ["anexo-vro-operacao", "VRO em operação"], ["anexo-reservatorio-limpo", "Reservatório limpo"]),
+  ]),
+  b("anexo-torre", "anexos", ["limpeza_torre"], [
+    img(undefined, ["anexo-pau-de-carga", "Exemplo de instalação do pau de carga"], ["anexo-separador", "Separador de resíduos sólidos"], ["anexo-manifold", "Manifold"]),
+  ]),
+  b("anexo-unidade-movel", "anexos", ["vro"], [
+    img(undefined, ["unidade-movel", "Unidade móvel de inspeção/Sala de inspeção"]),
   ]),
 ];

@@ -17,7 +17,9 @@ export type Elemento =
   /** Subtítulo numerado (3.1, 3.2…). */
   | { t: "sub"; texto: string }
   /** Ficha técnica: rótulo / valor. */
-  | { t: "ficha"; titulo?: string; linhas: [string, string][] }
+  | { t: "ficha"; titulo?: string; linhas: [string, string][];
+      /** Até 2 fotos ao lado das características. Linha sem valor = subtítulo. */
+      imagens?: Imagem[] }
   /** Tabela simples com cabeçalho. */
   | { t: "tabela"; titulo?: string; cab: string[]; linhas: string[][]; larguras?: number[] }
   /** Até 3 imagens lado a lado, com legenda em cada uma e/ou embaixo. */
@@ -121,10 +123,15 @@ export interface DadosDocumento {
   /** Tabela de preços: inspeção (visual, batimetria) do mesmo equipamento
    *  dentro do preço da limpeza. */
   embutirInspecao?: boolean;
-  /** Código do serviço (LC), ex.: "7.10": coluna na tabela de preços e item nos termos. */
+  /** Código do serviço (LC), ex.: "7.10": coluna na tabela de preços (e item nos termos, se ligado). */
   codigoServico?: string;
-  /** Sem a seção "Cronograma" (tabela de etapas e mão de obra). */
-  semCronograma?: boolean;
+  /** Seções opcionais (desligadas por padrão): cronograma (etapas e mão de
+   *  obra), histórico e capacidade da ASP e o código do serviço nos termos. */
+  comCronograma?: boolean;
+  comHistorico?: boolean;
+  codigoNosTermos?: boolean;
+  /** Período da medição/faturamento na nota dos termos, em dias (padrão 30). */
+  diasMedicao?: number | null;
   /** Observações extras dos preços, uma por linha. */
   observacoes?: string;
   assinante?: Partial<Assinante>;

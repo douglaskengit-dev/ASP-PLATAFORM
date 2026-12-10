@@ -49,6 +49,13 @@ export function itensDoCliente(r: ResultadoCalculo) {
   return { principais: vis.filter((i) => !i.opcional), opcionais: vis.filter((i) => i.opcional) };
 }
 
+/** Prazo de execução: soma dos dias dos serviços contratados, sem contar
+ *  mobilização, desmobilização e integração. */
+export function prazoDeExecucao(r: ResultadoCalculo): number {
+  const n = itensDoCliente(r).principais.filter((i) => i.tipo === "servico").reduce((s, i) => s + (i.dias || 0), 0);
+  return Math.round(n * 100) / 100;
+}
+
 /** Módulos (serviços) da proposta: escolhem os textos da biblioteca. */
 export function modulosDaProposta(qs: QuestionarioMontagem[], itens: ItemCalculado[]): Set<string> {
   const m = new Set<string>(["geral"]);
@@ -191,7 +198,8 @@ export function trocar(e: Elemento, f: (s: string) => string): Elemento {
   switch (e.t) {
     case "p": case "sub": return { ...e, texto: f(e.texto) };
     case "lista": return { ...e, itens: e.itens.map(f) };
-    case "ficha": case "valores": return { ...e, titulo: op(e.titulo), linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]) };
+    case "ficha": return { ...e, titulo: op(e.titulo), linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]), ...(e.imagens ? { imagens: e.imagens.map((i) => ({ ...i, legenda: op(i.legenda) })) } : {}) };
+    case "valores": return { ...e, titulo: op(e.titulo), linhas: e.linhas.map(([a, b]) => [f(a), f(b)] as [string, string]) };
     case "tabela": return { ...e, titulo: op(e.titulo), cab: e.cab.map(f), linhas: e.linhas.map((l) => l.map(f)) };
     case "check": return { ...e, grupos: e.grupos.map((g) => ({ ...g, titulo: f(g.titulo), linhas: g.linhas.map((l) => ({ ...l, texto: f(l.texto) })) })) };
     case "imagens": return { ...e, legenda: op(e.legenda), itens: e.itens.map((i) => ({ ...i, legenda: op(i.legenda) })) };
@@ -431,7 +439,9 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     });
   }
   const comIntegracao = e.resultado.itens.some((i) => !i.removido && (i.integracao?.dias ?? 0) > 0);
-  const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização${comIntegracao ? ", integração" : ""} e execução dos serviços;`];
+  const diasExec = prazoDeExecucao(e.resultado);
+  const prazoTxt = `${diasExec.toLocaleString("pt-BR")} ${diasExec === 1 ? "dia" : "dias"}`;
+  const obs: string[] = [`Considerado o prazo de ${prazoTxt} para a execução dos serviços, sem contar mobilização${comIntegracao ? ", desmobilização e integração" : " e desmobilização"};`];
   // Limpeza: o preço sai do volume de sedimentos considerado.
   for (const i of [...principais, ...opcionais]) {
     const s = i.sedimento;
@@ -453,7 +463,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   if (especificos("fornecimentos"))
     add("FORNECIMENTOS", [{ t: "p", texto: "Para o projeto completo, a ASP fornecerá temporariamente os seguintes equipamentos e serviços:" }, ...els("fornecimentos")]);
 
-  if (!d.semCronograma) add("CRONOGRAMA", cronograma(principais, limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias`));
+  if (d.comCronograma) add("CRONOGRAMA", cronograma(principais, limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias`));
 
   // Stand-by
   const sug = sugestaoStandby(e.resultado);
@@ -478,19 +488,20 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     { t: "p", texto: "O pagamento pelos serviços deverá ser realizado nas seguintes condições:" },
     { t: "lista", itens: pagamento },
   ];
-  if (t.prazoDias > 30) termos.push({ t: "p", texto: "**Nota:** Para projetos com duração superior a 30 dias, a Contratada realizará a medição e o faturamento dos serviços a cada período de 30 dias." });
+  const dm = d.diasMedicao && d.diasMedicao > 0 ? Math.round(d.diasMedicao) : 30;
+  termos.push({ t: "p", texto: `**Nota:** Para projetos com duração superior a ${dm} dias, a Contratada realizará a medição e o faturamento dos serviços a cada período de ${dm} dias.` });
   termos.push(...els("termos"));
   for (const l of limpo(e.condicoes).split(/\n+/)) if (l.trim()) termos.push({ t: "p", texto: l.trim() });
   termos.push(
     { t: "termo", titulo: "Início dos serviços", valor: limpo(d.inicio) || "A combinar" },
-    { t: "termo", titulo: "Prazo de execução", valor: limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias` },
+    { t: "termo", titulo: "Prazo de execução", valor: limpo(d.prazo) || prazoTxt },
     { t: "termo", titulo: "Impostos", valor: limpo(d.impostos) || "Inclusos" },
     { t: "termo", titulo: "Validade da proposta", valor: `${e.validadeDias} dias` },
   );
-  if (lc) termos.push({ t: "termo", titulo: "Código do serviço", valor: lc });
+  if (lc && d.codigoNosTermos) termos.push({ t: "termo", titulo: "Código do serviço", valor: lc });
   add("TERMOS E CONDIÇÕES", termos);
 
-  add("HISTÓRICO E CAPACIDADE DA ASP", els("historico"));
+  if (d.comHistorico) add("HISTÓRICO E CAPACIDADE DA ASP", els("historico"));
   if (especificos("anexos")) add("EQUIPAMENTOS", els("anexos"));
 
   // Carta

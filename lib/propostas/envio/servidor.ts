@@ -60,7 +60,9 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
     const v = n(b[k]);
     if (v != null) out[k] = v;
   }
-  for (const k of ["precoPorM3", "mobDesmobSeparadas", "embutirInspecao", "semCronograma"] as const) if (b[k] === true) out[k] = true;
+  for (const k of ["precoPorM3", "mobDesmobSeparadas", "embutirInspecao", "comCronograma", "comHistorico", "codigoNosTermos"] as const) if (b[k] === true) out[k] = true;
+  const dm = n(b.diasMedicao);
+  if (dm != null && dm >= 1 && dm <= 365) out.diasMedicao = Math.round(dm);
   const a = (b.assinante && typeof b.assinante === "object" ? b.assinante : {}) as Record<string, unknown>;
   const ass: Partial<Assinante> = {};
   for (const k of ["nome", "cargo", "telefone", "celular"] as const) { const v = texto(a[k], 120); if (v?.trim()) ass[k] = v.trim(); }
