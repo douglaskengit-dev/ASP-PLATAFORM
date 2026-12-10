@@ -48,7 +48,7 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
   const b = (bruto && typeof bruto === "object" ? bruto : {}) as Record<string, unknown>;
   const n = (v: unknown) => (v === null || v === "" || v === undefined ? null : Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) < 1e9 ? Math.round(Number(v) * 100) / 100 : null);
   const out: DadosDocumento = {};
-  for (const k of ["titulo", "ref", "att", "attCargo", "tel", "email", "saudacao", "inicio", "prazo", "impostos"] as const) {
+  for (const k of ["titulo", "ref", "att", "attCargo", "tel", "email", "saudacao", "inicio", "prazo", "impostos", "codigoServico"] as const) {
     const v = texto(b[k], k === "titulo" || k === "ref" ? 400 : 200);
     if (v?.trim()) out[k] = v.trim();
   }
@@ -60,7 +60,7 @@ export function normalizarDados(bruto: unknown): DadosDocumento {
     const v = n(b[k]);
     if (v != null) out[k] = v;
   }
-  for (const k of ["precoPorM3", "mobDesmobSeparadas", "embutirInspecao"] as const) if (b[k] === true) out[k] = true;
+  for (const k of ["precoPorM3", "mobDesmobSeparadas", "embutirInspecao", "semCronograma"] as const) if (b[k] === true) out[k] = true;
   const a = (b.assinante && typeof b.assinante === "object" ? b.assinante : {}) as Record<string, unknown>;
   const ass: Partial<Assinante> = {};
   for (const k of ["nome", "cargo", "telefone", "celular"] as const) { const v = texto(a[k], 120); if (v?.trim()) ass[k] = v.trim(); }

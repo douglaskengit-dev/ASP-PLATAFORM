@@ -107,11 +107,13 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         ))}
       </View>;
     case "tabela": {
-      const larg = `${100 / e.cab.length}%`;
+      const n = e.cab.length;
+      const soma = e.larguras?.length === n ? e.larguras.reduce((a, b) => a + b, 0) : 0;
+      const larg = (j: number) => (soma ? `${(e.larguras![j] / soma) * 100}%` : `${100 / n}%`);
       return <View style={s.tab}>
         {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
-        <View style={s.tr}>{e.cab.map((c, k) => <Celula key={k} larg={larg} fundo={AZUL} alinhar="center" negrito>{c}</Celula>)}</View>
-        {e.linhas.map((l, k) => <View key={k} style={s.tr} wrap={false}>{l.map((c, j) => <Celula key={j} larg={larg} alinhar="center">{c}</Celula>)}</View>)}
+        <View style={s.tr}>{e.cab.map((c, k) => <Celula key={k} larg={larg(k)} fundo={AZUL} alinhar="center" negrito>{c}</Celula>)}</View>
+        {e.linhas.map((l, k) => <View key={k} style={s.tr} wrap={false}>{l.map((c, j) => <Celula key={j} larg={larg(j)} alinhar="center">{c}</Celula>)}</View>)}
       </View>;
     }
     case "imagens": {
@@ -163,14 +165,16 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         {e.titulo ? <View style={s.tr}><Celula larg="100%" fundo={AZUL} alinhar="center" negrito>{e.titulo}</Celula></View> : null}
         <View style={s.tr}>
           <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>Item</Celula>
-          <Celula larg={e.comUnidade ? "53%" : "67%"} fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
+          {e.comLc ? <Celula larg="8%" fundo={AZUL} alinhar="center" negrito>LC</Celula> : null}
+          <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`} fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Serviço" : "Descrição"}</Celula>
           {e.comUnidade ? <Celula larg="14%" fundo={AZUL} alinhar="center" negrito>Unidade de Medida</Celula> : null}
           <Celula larg="25%" fundo={AZUL} alinhar="center" negrito>{e.comUnidade ? "Preço Unitário" : "Preço do Item"}</Celula>
         </View>
         {e.itens.map((i, k) => (
           <View key={k} style={s.tr} wrap={false}>
             <Celula larg="8%" alinhar="center">{i.n}</Celula>
-            <Celula larg={e.comUnidade ? "53%" : "67%"}>{i.descricao}</Celula>
+            {e.comLc ? <Celula larg="8%" alinhar="center">{i.lc || ""}</Celula> : null}
+            <Celula larg={`${(e.comUnidade ? 53 : 67) - (e.comLc ? 8 : 0)}%`}>{i.descricao}</Celula>
             {e.comUnidade ? <Celula larg="14%" alinhar="center">{i.unidade || ""}</Celula> : null}
             <Celula larg="25%" alinhar="right">{i.preco}</Celula>
           </View>

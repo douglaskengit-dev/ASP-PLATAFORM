@@ -3,7 +3,7 @@
  *  Puro (sem banco): testável em scripts/testar-proposta-envio.js. */
 import { formatarMoeda } from "@/lib/extenso";
 import { QUESTIONARIOS, colunaVisivel, type Coluna, type Respostas, type TipoQuestionario } from "@/lib/questionarios/definicoes";
-import type { ItemCalculado, ResultadoCalculo } from "../calculo";
+import { FUNCOES, ROTULO_FUNCAO, type ItemCalculado, type ResultadoCalculo } from "../calculo";
 import { ROTULO_SECAO, type Assinante, type Bloco, type DadosDocumento, type DocumentoProposta, type Elemento, type GrupoCheck, type Secao, type SecaoBloco } from "./tipos";
 
 export interface QuestionarioMontagem { id: string; tipo: TipoQuestionario; respostas: Respostas }
@@ -150,7 +150,10 @@ const ROTULO_CURTO: Record<string, string> = {
 };
 
 /** Tabela com os equipamentos do questionário (só colunas preenchidas). */
-export function tabelaEquipamentos(q: QuestionarioMontagem): Elemento | null {
+export function tabelaEquipamentos(q: QuestionarioMontagem, itens: ItemCalculado[] = []): Elemento | null {
+  // Altura de sedimento informada pelo Comercial (a que entrou no cálculo) vale
+  // mais que a do questionário: o escopo e o preço mostram o mesmo número.
+  const limpezas = itens.filter((i) => !i.removido && i.questionarioId === q.id && i.sedimento);
   const def = QUESTIONARIOS[q.tipo];
   const campo = def?.secoes.flatMap((s) => s.campos).find((c) => c.id === "equipamentos");
   if (!campo || campo.tipo !== "tabela") return null;
@@ -159,7 +162,9 @@ export function tabelaEquipamentos(q: QuestionarioMontagem): Elemento | null {
   const cols = campo.colunas.filter((c: Coluna) => (c.calculo || ROTULO_CURTO[c.id]) && linhas.some((l) => colunaVisivel(c, l) && limpo(l[c.id])));
   if (!cols.length) return null;
   const usadas = cols.slice(0, 7);
-  const valor = (c: Coluna, l: Record<string, string>) => {
+  const valor = (c: Coluna, l: Record<string, string>, k: number) => {
+    const sed = c.id === "sedimentos" && limpezas.length === linhas.length ? limpezas[k]?.sedimento : undefined;
+    if (sed?.informado.alturaCm && sed.alturaCm != null) return `${sed.alturaCm.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} cm`;
     const v = limpo(l[c.id]);
     if (!v || !colunaVisivel(c, l)) return "—";
     if (c.tipo === "escolha") return c.opcoes.find((o) => o.valor === v)?.rotulo || v;
@@ -169,7 +174,7 @@ export function tabelaEquipamentos(q: QuestionarioMontagem): Elemento | null {
   return {
     t: "tabela", titulo: campo.rotulo,
     cab: usadas.map((c) => ROTULO_CURTO[c.id] || c.rotulo),
-    linhas: linhas.map((l) => usadas.map((c) => valor(c, l))),
+    linhas: linhas.map((l, k) => usadas.map((c) => valor(c, l, k))),
   };
 }
 
@@ -290,6 +295,39 @@ export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linh
   return { linhas: [...inicio, ...meio, ...fim], volume };
 }
 
+/** Cronograma: etapas com a duração (mobilização, integração, serviços e
+ *  desmobilização; por fase quando há uma mobilização por fase) e a mão de obra. */
+export function cronograma(principais: ItemCalculado[], total: string): Elemento[] {
+  const dias = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${n === 1 ? "dia" : "dias"}`;
+  const etapas: [string, number][] = [];
+  const mobs = principais.filter((i) => i.tipo !== "servico");
+  const servs = principais.filter((i) => i.tipo === "servico" && i.dias > 0);
+  const nome = (i: ItemCalculado) => `${maiusc(semFase(i.titulo))}${i.equipamento ? ` – ${i.equipamento}` : ""}`;
+  const bloco = (mob: ItemCalculado | undefined, itens: ItemCalculado[], sufixo: string) => {
+    const viagem = mob ? (mob.viagem?.dias ?? Math.max(0, mob.dias - (mob.integracao?.dias ?? 0))) : 0;
+    if (viagem > 0) etapas.push([`Mobilização e preparação dos equipamentos${sufixo}`, viagem / 2]);
+    if (mob?.integracao?.dias) etapas.push([`Integração de segurança${sufixo}`, mob.integracao.dias]);
+    for (const i of itens) etapas.push([nome(i), i.dias]);
+    if (viagem > 0) etapas.push([`Desmobilização${sufixo}`, viagem / 2]);
+  };
+  const fases = Array.from(new Set(mobs.map((m) => m.fase).filter((f): f is 1 | 2 => !!f))).sort();
+  if (fases.length > 1) for (const f of fases) bloco(mobs.find((m) => m.fase === f), servs.filter((i) => faseDoItem(i) === f), ` (${f}ª fase)`);
+  else bloco(mobs[0], servs, "");
+  if (!etapas.length) return [];
+  const out: Elemento[] = [{
+    t: "tabela", cab: ["Etapa", "Atividade", "Duração"], larguras: [1200, 6200, 2400],
+    linhas: [...etapas.map(([a, n], k) => [String(k + 1), a, dias(n)]), ["", "Total", total]],
+  }];
+  const equipe = FUNCOES.map((f) => [f, Math.max(0, ...principais.map((i) => i.equipe?.[f] || 0))] as const).filter(([, n]) => n > 0);
+  const pessoas = equipe.reduce((s, [, n]) => s + n, 0);
+  if (pessoas) out.push(
+    { t: "p", texto: "**Mão de obra:**" },
+    { t: "lista", itens: equipe.map(([f, n]) => `${String(n).padStart(2, "0")} ${ROTULO_FUNCAO[f]};`) },
+    { t: "p", texto: `Total: ${String(pessoas).padStart(2, "0")} profissionais nas fases do projeto.` },
+  );
+  return out;
+}
+
 export function dataPorExtenso(iso: string): { cidadeData: string; mesAno: string } {
   const [a, m, d] = iso.split("-").map(Number);
   return { cidadeData: `Itu, ${String(d).padStart(2, "0")} de ${MESES[m - 1]} de ${a}.`, mesAno: `${MESES[m - 1]}/${a}` };
@@ -308,7 +346,11 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const numero = numeroDaProposta(e.numero, e.numeroAno, e.sigla, e.numeroRevisao);
   const quando = dataPorExtenso(e.data);
   const localTxt = [e.cliente, e.local].filter(Boolean).join(" – ");
+  const nVol = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  const sedimentos = principais.filter((i) => (i.sedimento?.volume ?? 0) > 0);
+  const volumeTotal = sedimentos.reduce((s, i) => s + i.sedimento!.volume, 0);
   const sub = (s: string) => s
+    .replace(/\{volume\}/g, volumeTotal > 0 ? `${nVol(volumeTotal)} m³` : "o volume estimado")
     .replace(/\{cliente\}/g, e.cliente)
     .replace(/\{local\}/g, e.local || "local indicado pelo cliente")
     .replace(/\{servicos\}/g, minusc(servicos));
@@ -329,8 +371,13 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const escopo: Elemento[] = [{ t: "p", texto: `Esta proposta técnica comercial abrange ${minusc(servicos)}. Localização: ${localTxt}.` }];
   for (const q of e.questionarios) {
     if (!e.resultado.itens.some((i) => !i.removido && i.questionarioId === q.id)) continue;
-    const tab = tabelaEquipamentos(q);
+    const tab = tabelaEquipamentos(q, e.resultado.itens);
     if (tab) escopo.push(tab);
+    for (const i of e.resultado.itens) {
+      const sd = i.sedimento;
+      if (i.removido || i.questionarioId !== q.id || !sd?.informado.area || sd.area == null) continue;
+      escopo.push({ t: "p", texto: `Área considerada para a limpeza${i.equipamento ? ` – ${i.equipamento}` : ""}: ${nVol(sd.area)} m².` });
+    }
   }
   escopo.push(...els("escopo"));
   add("ESCOPO DA PROPOSTA", escopo);
@@ -345,12 +392,18 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   // Preços
   const t = e.resultado.totais;
   const precos: Elemento[] = [{ t: "p", texto: "Apresentamos os preços para execução do projeto, conforme abaixo:" }];
+  // Estimativa de sedimentos: altura, volume e o equivalente em caminhões de 6 m³.
+  const cm = (x: number) => Math.round(x).toLocaleString("pt-BR");
+  for (const i of sedimentos) {
+    const sd = i.sedimento!;
+    precos.push({ t: "p", texto: `**Estimativa de sedimentos${sedimentos.length > 1 && i.equipamento ? ` – ${i.equipamento}` : ""}:** até ${cm(sd.alturaCm ?? 0)} cm – ${nVol(sd.volume)} m³ (equivalente a ${Math.ceil(sd.volume / 6)} caminhões de 6 m³).` });
+  }
   const lp = linhasDePreco(principais, d);
   const comUnidade = lp.linhas.some((l) => l.unidade === "R$/m³") || !!d.mobDesmobSeparadas;
-  const nVol = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+  const lc = limpo(d.codigoServico);
   precos.push({
-    t: "precos", titulo: servicos, comUnidade,
-    itens: lp.linhas.map((l, k) => ({ n: String(k + 1), descricao: l.descricao, preco: R$(comUnidade ? l.unitario ?? l.preco : l.preco), ...(comUnidade ? { unidade: l.unidade } : {}) })),
+    t: "precos", titulo: servicos, comUnidade, ...(lc ? { comLc: true } : {}),
+    itens: lp.linhas.map((l, k) => ({ n: String(k + 1), descricao: l.descricao, preco: R$(comUnidade ? l.unitario ?? l.preco : l.preco), ...(comUnidade ? { unidade: l.unidade } : {}), ...(lc ? { lc } : {}) })),
     total: R$(t.preco), rotuloTotal: lp.volume > 0 ? `Total consolidado para ${nVol(lp.volume)} m³` : "Valor total em Reais",
   });
   if (opcionais.length) {
@@ -371,12 +424,21 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     const n = (x: number, c = 2) => x.toLocaleString("pt-BR", { maximumFractionDigits: c });
     obs.push(`${descricaoItem(i)}: considerado o volume de ${n(s.volume)} m³ de sedimentos (área de ${n(s.area ?? 0)} m² × altura média de ${n(s.alturaCm ?? 0)} cm); volume diferente na execução poderá alterar prazo e preço;`);
   }
+  // Com batimetria e limpeza: a altura medida ajusta prazo e preço (no lugar do texto genérico da biblioteca).
+  const comBatimetria = modulos.has("batimetria") && sedimentos.length > 0;
+  if (comBatimetria) {
+    const alt = cm(Math.max(...sedimentos.map((i) => i.sedimento!.alturaCm ?? 0)));
+    obs.push(`Durante a batimetria, caso a altura média de sedimento ultrapasse ${alt} cm, a Contratada irá informar o prazo e o preço excedente para a conclusão do projeto. Caso tenha menos que ${alt} cm, o preço reduzirá proporcionalmente;`);
+  }
   for (const l of limpo(d.observacoes).split(/\n+/)) if (l.trim()) obs.push(l.trim());
-  precos.push(...juntarListas([{ t: "lista", itens: obs }, ...els("precos")]));
+  const obsBiblioteca = els("precos").map((x) => (comBatimetria && x.t === "lista" ? { ...x, itens: x.itens.filter((i) => !/^Após a batimetria, a Contratada irá confirmar/.test(i)) } : x));
+  precos.push(...juntarListas([{ t: "lista", itens: obs }, ...obsBiblioteca]));
   add("PREÇOS", precos);
 
   if (especificos("fornecimentos"))
     add("FORNECIMENTOS", [{ t: "p", texto: "Para o projeto completo, a ASP fornecerá temporariamente os seguintes equipamentos e serviços:" }, ...els("fornecimentos")]);
+
+  if (!d.semCronograma) add("CRONOGRAMA", cronograma(principais, limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias`));
 
   // Stand-by
   const sug = sugestaoStandby(e.resultado);
@@ -410,8 +472,10 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     { t: "termo", titulo: "Impostos", valor: limpo(d.impostos) || "Inclusos" },
     { t: "termo", titulo: "Validade da proposta", valor: `${e.validadeDias} dias` },
   );
+  if (lc) termos.push({ t: "termo", titulo: "Código do serviço", valor: lc });
   add("TERMOS E CONDIÇÕES", termos);
 
+  add("HISTÓRICO E CAPACIDADE DA ASP", els("historico"));
   if (especificos("anexos")) add("EQUIPAMENTOS", els("anexos"));
 
   // Carta

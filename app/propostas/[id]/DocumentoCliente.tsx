@@ -28,6 +28,7 @@ const CAMPOS_TEXTO: { k: string; rotulo: string; sug?: string; largo?: boolean }
   { k: "inicio", rotulo: "Início dos serviços", sug: "inicio" },
   { k: "prazo", rotulo: "Prazo de execução", sug: "prazo" },
   { k: "impostos", rotulo: "Impostos", sug: "impostos" },
+  { k: "codigoServico", rotulo: "Código do serviço (LC), ex.: 7.10" },
 ];
 
 export default function DocumentoCliente({ id, sujo, temDocumento }: { id: string; sujo: boolean; temDocumento: boolean }) {
@@ -163,6 +164,12 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
             ))}
             <span className="detalhe">O total da proposta não muda: só a forma de apresentar os preços ao cliente.</span>
           </div>
+
+          <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Cronograma</h3>
+          <label style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 13 }}>
+            <input type="checkbox" checked={d.semCronograma !== true} disabled={!ed} onChange={(e) => mudar("semCronograma", e.target.checked ? null : true)} />
+            <span>Incluir a seção Cronograma (etapas com a duração e mão de obra, tiradas do cálculo)</span>
+          </label>
 
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Assinatura</h3>
           <p className="detalhe" style={{ margin: "0 0 6px" }}>

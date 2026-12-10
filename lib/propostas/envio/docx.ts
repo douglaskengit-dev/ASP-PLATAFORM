@@ -116,9 +116,10 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       return tabela(l, linhas);
     }
     case "precos": {
-      const u = !!e.comUnidade;
-      const l = u ? [800, 5200, 1400, 2400] : [800, 6600, 2400];
-      const cab = u ? ["Item", "Serviço", "Unidade de Medida", "Preço Unitário"] : ["Item", "Descrição", "Preço do Item"];
+      const u = !!e.comUnidade, lc = !!e.comLc;
+      const desc = (u ? 5200 : 6600) - (lc ? 800 : 0);
+      const l = [800, ...(lc ? [800] : []), desc, ...(u ? [1400] : []), 2400];
+      const cab = ["Item", ...(lc ? ["LC"] : []), u ? "Serviço" : "Descrição", ...(u ? ["Unidade de Medida"] : []), u ? "Preço Unitário" : "Preço do Item"];
       const linhas: string[] = [];
       if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, { negrito: true }, "center"), 9800, { span: l.length, fundo: AZUL })], true));
       linhas.push(linha(cab.map((c, k) => celula(tCel(c, { negrito: true }, "center"), l[k], { fundo: AZUL })), true));
@@ -126,12 +127,14 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       e.itens.forEach((i, k) => {
         const m = !!e.total || k < e.itens.length - 1;
         linhas.push(linha([
-          celula(tCel(i.n, {}, "center", m), l[0]), celula(tCel(i.descricao, {}, "left", m), l[1]),
-          ...(u ? [celula(tCel(i.unidade || "", {}, "center", m), l[2])] : []),
+          celula(tCel(i.n, {}, "center", m), l[0]),
+          ...(lc ? [celula(tCel(i.lc || "", {}, "center", m), l[1])] : []),
+          celula(tCel(i.descricao, {}, "left", m), desc),
+          ...(u ? [celula(tCel(i.unidade || "", {}, "center", m), 1400)] : []),
           celula(tCel(i.preco, {}, "right", m), l[l.length - 1]),
         ]));
       });
-      if (e.total) linhas.push(linha([celula("", l[0]), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), u ? l[1] + l[2] : l[1], u ? { span: 2 } : undefined), celula(tCel(e.total, { negrito: true }, "right"), l[l.length - 1])]));
+      if (e.total) linhas.push(linha([celula("", l[0]), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), l.slice(1, -1).reduce((a, b) => a + b, 0), l.length > 3 ? { span: l.length - 2 } : undefined), celula(tCel(e.total, { negrito: true }, "right"), l[l.length - 1])]));
       return tabela(l, linhas);
     }
     case "valores": {

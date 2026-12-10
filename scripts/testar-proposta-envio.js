@@ -86,7 +86,7 @@ test("água potável: inspeção, batimetria, limpeza e sanitização", () => {
   assert.equal(doc.capa.numero, "85/MG/26");
   const titulos = doc.secoes.map((s) => s.titulo);
   assert.deepEqual(titulos, ["INTRODUÇÃO DA TÉCNICA", "DADOS DOS EQUIPAMENTOS", "ESCOPO DA PROPOSTA", "PREMISSAS", "CHECK LIST DAS ATIVIDADES",
-    "DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", "PREÇOS", "FORNECIMENTOS", "STAND BY / DIÁRIA EXTRA", "TERMOS E CONDIÇÕES", "EQUIPAMENTOS"]);
+    "DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", "PREÇOS", "FORNECIMENTOS", "CRONOGRAMA", "STAND BY / DIÁRIA EXTRA", "TERMOS E CONDIÇÕES", "HISTÓRICO E CAPACIDADE DA ASP", "EQUIPAMENTOS"]);
   const t = textoDe(doc);
   assert.match(t, /ANSI\/AWWA C652-19/);
   assert.match(t, /C-Scan/);
@@ -170,6 +170,54 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
   assert.match(xml, /R\$\/m³/);
   const pdf = await gerarPdfEnvio(doc);
   assert.ok(pdf.length > 1000);
+});
+
+test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estimativa, LC, cronograma e histórico", async () => {
+  const r0 = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 1900, margemPct: 25 });
+  const idL = r0.itens.find((i) => i.servico === "limpeza").id;
+  const ajustes = { [idL]: { opcional: false, sedimento: { area: 996.8, alturaCm: 25.4815, vazao: 1.2 }, justificativa: "batimetria" } };
+  const r = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 1900, margemPct: 25, ajustes });
+  const doc = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10", precoPorM3: true, mobDesmobSeparadas: true, embutirInspecao: true } });
+  const sec = (t) => doc.secoes.find((s) => s.titulo === t);
+  const txt = (t) => JSON.stringify(sec(t));
+  // Escopo: a altura de sedimento é a do cálculo (não a do questionário) e a área informada aparece.
+  assert.match(txt("ESCOPO DA PROPOSTA"), /25,48 cm/);
+  assert.match(txt("ESCOPO DA PROPOSTA"), /Área considerada para a limpeza[^"]*996,8 m²/);
+  // Preços: estimativa com caminhões, coluna LC e observações da Rev2.
+  assert.match(txt("PREÇOS"), /Estimativa de sedimentos:\*\* até 25 cm – 254 m³ \(equivalente a 43 caminhões de 6 m³\)/);
+  const tab = sec("PREÇOS").elementos.find((x) => x.t === "precos");
+  assert.ok(tab.comLc && tab.itens.every((i) => i.lc === "7.10"));
+  assert.match(txt("PREÇOS"), /ultrapasse 25 cm, a Contratada irá informar o prazo e o preço excedente/);
+  assert.doesNotMatch(txt("PREÇOS"), /Após a batimetria, a Contratada irá confirmar/);
+  assert.match(txt("PREÇOS"), /segunda a sábado/);
+  // Premissas: uma distância de descarte só (50 m na torre).
+  assert.doesNotMatch(txt("PREMISSAS"), /30 metros/);
+  assert.match(txt("PREMISSAS"), /50 metros/);
+  // Fornecimentos: bags para o volume do cálculo.
+  assert.match(txt("FORNECIMENTOS"), /Bags filtrantes para 254 m³ de resíduos/);
+  assert.match(txt("FORNECIMENTOS"), /10 Lances de mangotes/);
+  // Cronograma: mobilização, serviços, desmobilização e total = prazo.
+  const cr = sec("CRONOGRAMA").elementos.find((x) => x.t === "tabela");
+  assert.deepEqual(cr.cab, ["Etapa", "Atividade", "Duração"]);
+  assert.match(cr.linhas[0][1], /^Mobilização/);
+  assert.match(cr.linhas[cr.linhas.length - 2][1], /^Desmobilização/);
+  assert.deepEqual(cr.linhas[cr.linhas.length - 1].slice(1), ["Total", `${r.totais.prazoDias.toLocaleString("pt-BR")} dias`]);
+  assert.match(txt("CRONOGRAMA"), /Mão de obra/);
+  // Termos: código do serviço. Histórico e aplicações típicas.
+  assert.ok(sec("TERMOS E CONDIÇÕES").elementos.some((x) => x.t === "termo" && x.titulo === "Código do serviço" && x.valor === "7.10"));
+  assert.match(txt("HISTÓRICO E CAPACIDADE DA ASP"), /mais de 20 anos/);
+  assert.match(txt("INTRODUÇÃO DA TÉCNICA"), /Aplicações típicas da tecnologia/);
+  // Sem código e sem cronograma: nada disso aparece. Tanque de água continua com 30 m.
+  const sem = exemploBase([TORRE], { resultado: r, dados: { semCronograma: true } });
+  assert.ok(!sem.secoes.some((s) => s.titulo === "CRONOGRAMA"));
+  assert.ok(!sem.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((x) => x.t === "precos").comLc);
+  assert.match(JSON.stringify(exemploBase([AGUA]).secoes.find((s) => s.titulo === "PREMISSAS")), /30 metros/);
+  // Word e PDF com a coluna LC e o cronograma.
+  const docx = await gerarDocxProposta(doc);
+  const xmlDoc = await (await JSZip.loadAsync(docx)).file("word/document.xml").async("string");
+  assert.match(xmlDoc, /Código do serviço/);
+  assert.match(xmlDoc, />LC</);
+  assert.ok((await gerarPdfEnvio(doc)).length > 10000);
 });
 
 test("biblioteca: bloco ligado/desligado à mão", () => {

@@ -23,7 +23,9 @@ export type Elemento =
   /** Até 3 imagens lado a lado, com legenda em cada uma e/ou embaixo. */
   | { t: "imagens"; itens: Imagem[]; legenda?: string }
   | { t: "check"; grupos: GrupoCheck[] }
-  | { t: "precos"; titulo?: string; itens: { n: string; descricao: string; preco: string; unidade?: string }[]; total?: string; rotuloTotal?: string;
+  | { t: "precos"; titulo?: string; itens: { n: string; descricao: string; preco: string; unidade?: string; lc?: string }[]; total?: string; rotuloTotal?: string;
+      /** Com a coluna "LC" (código do serviço, ex.: 7.10). */
+      comLc?: boolean;
       /** Com a coluna "Unidade de medida" (preço unitário: R$/unidade, R$/m³). */
       comUnidade?: boolean }
   /** Tabela de 2 colunas (stand-by: descrição / valor). */
@@ -49,12 +51,12 @@ export interface DocumentoProposta {
 }
 
 /** Seções da biblioteca de textos (na ordem do documento). */
-export const SECOES_BLOCO = ["carta", "introducao", "equipamentos", "escopo", "premissas", "checklist", "precos", "fornecimentos", "termos", "anexos"] as const;
+export const SECOES_BLOCO = ["carta", "introducao", "equipamentos", "escopo", "premissas", "checklist", "precos", "fornecimentos", "termos", "historico", "anexos"] as const;
 export type SecaoBloco = (typeof SECOES_BLOCO)[number];
 export const ROTULO_SECAO: Record<SecaoBloco, string> = {
   carta: "Carta de apresentação", introducao: "Introdução da técnica", equipamentos: "Dados dos equipamentos",
   escopo: "Escopo da proposta", premissas: "Premissas", checklist: "Check list das atividades", precos: "Observações dos preços",
-  fornecimentos: "Fornecimentos", termos: "Termos e condições", anexos: "Fotos dos equipamentos (final)",
+  fornecimentos: "Fornecimentos", termos: "Termos e condições", historico: "Histórico e capacidade da ASP", anexos: "Fotos dos equipamentos (final)",
 };
 
 /** Bloco da biblioteca: entra no documento quando a proposta tem algum dos
@@ -119,6 +121,10 @@ export interface DadosDocumento {
   /** Tabela de preços: inspeção (visual, batimetria) do mesmo equipamento
    *  dentro do preço da limpeza. */
   embutirInspecao?: boolean;
+  /** Código do serviço (LC), ex.: "7.10": coluna na tabela de preços e item nos termos. */
+  codigoServico?: string;
+  /** Sem a seção "Cronograma" (tabela de etapas e mão de obra). */
+  semCronograma?: boolean;
   /** Observações extras dos preços, uma por linha. */
   observacoes?: string;
   assinante?: Partial<Assinante>;

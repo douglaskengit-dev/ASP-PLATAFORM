@@ -421,3 +421,21 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
   condicional, acompanha a simulação). Na folha Propostas: cabeçalho e as duas
   primeiras colunas congelados, filtro e impressão em paisagem. Os totais do
   Resumo ficam na coluna B.
+- Documento do cliente, comparação com a 55/MG/26 Rev2 (10/12/2026):
+  - Escopo: a coluna Sedimento mostra a altura que entrou no cálculo (a
+    informada pelo Comercial vale mais que a do questionário) e a área
+    informada aparece numa linha abaixo da tabela.
+  - Preços: linha "Estimativa de sedimentos: até X cm – Y m³ (equivalente a
+    N caminhões de 6 m³)" antes da tabela; com batimetria e limpeza, a
+    observação da altura (acima de X cm: excedente; abaixo: reduz
+    proporcionalmente) entra no lugar do texto genérico "Após a batimetria".
+  - Código do serviço (`codigoServico`, ex.: 7.10): coluna LC na tabela de
+    preços e item "Código do serviço" nos termos.
+  - Seção CRONOGRAMA (desligável com `semCronograma`): mobilização (metade
+    dos dias de viagem), integração, serviços e desmobilização, por fase
+    quando há uma mobilização por fase; total = prazo; mão de obra = maior
+    equipe por função.
+  - Biblioteca: nova seção "Histórico e capacidade da ASP"; "Aplicações
+    típicas" na introdução; marcador `{volume}` (volume de sedimentos dos
+    itens principais); descarte a 30 m só no tanque de água (torre: 50 m).
+    Migração 20261230100000: só grava se a biblioteca já está no banco.
