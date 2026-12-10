@@ -116,16 +116,22 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       return tabela(l, linhas);
     }
     case "precos": {
-      const l = [800, 6600, 2400];
+      const u = !!e.comUnidade;
+      const l = u ? [800, 5200, 1400, 2400] : [800, 6600, 2400];
+      const cab = u ? ["Item", "Serviço", "Unidade de Medida", "Preço Unitário"] : ["Item", "Descrição", "Preço do Item"];
       const linhas: string[] = [];
-      if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, { negrito: true }, "center"), 9800, { span: 3, fundo: AZUL })], true));
-      linhas.push(linha([celula(tCel("Item", { negrito: true }, "center"), l[0], { fundo: AZUL }), celula(tCel("Descrição", { negrito: true }, "center"), l[1], { fundo: AZUL }), celula(tCel("Preço do Item", { negrito: true }, "center"), l[2], { fundo: AZUL })], true));
+      if (e.titulo) linhas.push(linha([celula(tCel(e.titulo, { negrito: true }, "center"), 9800, { span: l.length, fundo: AZUL })], true));
+      linhas.push(linha(cab.map((c, k) => celula(tCel(c, { negrito: true }, "center"), l[k], { fundo: AZUL })), true));
       // Tabela curta: não quebra entre páginas (keepNext até a penúltima linha).
       e.itens.forEach((i, k) => {
         const m = !!e.total || k < e.itens.length - 1;
-        linhas.push(linha([celula(tCel(i.n, {}, "center", m), l[0]), celula(tCel(i.descricao, {}, "left", m), l[1]), celula(tCel(i.preco, {}, "right", m), l[2])]));
+        linhas.push(linha([
+          celula(tCel(i.n, {}, "center", m), l[0]), celula(tCel(i.descricao, {}, "left", m), l[1]),
+          ...(u ? [celula(tCel(i.unidade || "", {}, "center", m), l[2])] : []),
+          celula(tCel(i.preco, {}, "right", m), l[l.length - 1]),
+        ]));
       });
-      if (e.total) linhas.push(linha([celula("", l[0]), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), l[1]), celula(tCel(e.total, { negrito: true }, "right"), l[2])]));
+      if (e.total) linhas.push(linha([celula("", l[0]), celula(tCel(e.rotuloTotal || "Total", { negrito: true }, "right"), u ? l[1] + l[2] : l[1], u ? { span: 2 } : undefined), celula(tCel(e.total, { negrito: true }, "right"), l[l.length - 1])]));
       return tabela(l, linhas);
     }
     case "valores": {
