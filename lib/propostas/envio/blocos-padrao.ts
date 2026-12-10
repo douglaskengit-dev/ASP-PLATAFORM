@@ -289,7 +289,6 @@ export const BLOCOS_PADRAO: Bloco[] = [
   b("prem-limpeza", "premissas", ["vro_limpeza"], [
     lista(
       "Para a limpeza, deverá existir pelo menos uma boca de visita superior com no mínimo 36” de diâmetro, próxima ao costado;",
-      "A ASP irá fornecer o sistema de elevação (pau de carga/talha) para movimentar o VRO de limpeza do solo ao interior do reservatório; sua instalação será realizada pela Contratante, com orientação da equipe ASP;",
       "O reservatório deverá estar em seu nível máximo e deverá ser abastecido durante a execução da limpeza;",
       "O fornecimento de energia para a limpeza será através de gerador a diesel de 30 kVA, 380 V trifásico, fornecido pela Contratada; a Contratante deverá fornecer o diesel S500 durante o período do contrato;",
       "Os dias apontados na planilha de preços são estimativos, podendo variar em função da compactação dos sedimentos e de materiais encontrados no fundo;",
@@ -298,6 +297,9 @@ export const BLOCOS_PADRAO: Bloco[] = [
   bd("prem-limpeza-tanque", "premissas", ["limpeza_tanque"], [
     lista("A Contratante deverá determinar o local para descarte de água e resíduos a até 30 metros de distância do reservatório;"),
   ]),
+  { ...bd("prem-elevacao-tanque", "premissas", ["limpeza_tanque"], [
+    lista("A ASP irá fornecer o sistema de elevação (pau de carga/talha) para movimentar o VRO de limpeza do solo ao interior do reservatório; sua instalação será realizada pela Contratante, com orientação da equipe ASP;"),
+  ]), ordem: ordem + 6 },
   b("prem-sanitizacao", "premissas", ["sanitizacao"], [
     lista("Os laudos de potabilidade antes e após os serviços serão de responsabilidade da Contratada;"),
   ]),
@@ -341,6 +343,13 @@ export const BLOCOS_PADRAO: Bloco[] = [
       "Os tees existentes na linha deverão ser checados através de raio-X para verificar a existência e a posição das barras que impeçam o travamento do pig passando pelo tronco principal;",
     ),
   ]),
+
+  { ...bd("prem-torre-elevacao", "premissas", ["limpeza_torre"], [
+    lista(
+      "A ASP irá fornecer 2 (dois) sistemas de elevação (pau de carga, talha) para movimentar o VRO de limpeza do solo ao interior da torre; suas instalações serão realizadas pela Contratante, com orientação da equipe ASP;",
+      "A Contratada irá escavar um poço de 2 m × 2 m × 1,5 m de profundidade para que a água filtrada possa ser bombeada de volta à torre;",
+    ),
+  ]) },
 
   // ── Check list (grupos com o mesmo título se juntam) ─────────────────────
   b("check-geral", "checklist", ["geral"], [
@@ -467,7 +476,7 @@ export const BLOCOS_PADRAO: Bloco[] = [
   ]),
   b("forn-limpeza", "fornecimentos", ["vro_limpeza"], [
     p("**Limpeza:**"),
-    lista("01 Veículo Remotamente Operado – VRO de limpeza;", "01 Painel de controle do VRO de limpeza;", "01 Câmera de vídeo do VRO de limpeza;", "01 Sonar;", "10 Lances de mangotes de 3” totalizando 100 m;", "01 Válvula de retenção;", "10 Flutuadores para mangotes;", "01 Talha para carga de 250 kg;", "01 Trailer/contêiner equipado;", "01 Gerador a diesel 30 kVA."),
+    lista("01 Veículo Remotamente Operado – VRO de limpeza;", "01 Painel de controle do VRO de limpeza;", "01 Câmera de vídeo do VRO de limpeza;", "01 Sonar;", "10 Lances de mangotes de 3” totalizando 100 m;", "01 Válvula de retenção;", "10 Flutuadores para mangotes;", "{talhas} para carga de 250 kg;", "01 Trailer/contêiner equipado;", "01 Gerador a diesel 30 kVA."),
   ]),
   b("forn-torre", "fornecimentos", ["limpeza_torre"], [
     p("**Separação de resíduos:**"),

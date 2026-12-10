@@ -193,6 +193,16 @@ test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estima
   // Premissas: uma distância de descarte só (50 m na torre).
   assert.doesNotMatch(txt("PREMISSAS"), /30 metros/);
   assert.match(txt("PREMISSAS"), /50 metros/);
+  // Torre: 2 sistemas de elevação e poço (sem o texto do tanque); equipe do cálculo; 02 talhas.
+  assert.match(txt("PREMISSAS"), /2 \(dois\) sistemas de elevação/);
+  assert.doesNotMatch(txt("PREMISSAS"), /irá fornecer o sistema de elevação/);
+  assert.match(txt("PREMISSAS"), /poço de 2 m × 2 m × 1,5 m/);
+  assert.match(txt("PREMISSAS"), /Equipe de trabalho composta por até \d+ profissionais/);
+  assert.match(txt("FORNECIMENTOS"), /02 Talhas para carga de 250 kg/);
+  const agua = exemploBase([AGUA]);
+  assert.match(JSON.stringify(agua.secoes.find((s) => s.titulo === "PREMISSAS")), /irá fornecer o sistema de elevação/);
+  assert.match(JSON.stringify(agua.secoes.find((s) => s.titulo === "FORNECIMENTOS")), /01 Talha para carga de 250 kg/);
+  assert.doesNotMatch(JSON.stringify(agua), /\{talhas\}|\{volume\}/);
   // Fornecimentos: bags para o volume do cálculo.
   assert.match(txt("FORNECIMENTOS"), /Bags filtrantes para 254 m³ de resíduos/);
   assert.match(txt("FORNECIMENTOS"), /10 Lances de mangotes/);

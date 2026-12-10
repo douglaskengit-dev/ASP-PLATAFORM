@@ -351,6 +351,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   const volumeTotal = sedimentos.reduce((s, i) => s + i.sedimento!.volume, 0);
   const sub = (s: string) => s
     .replace(/\{volume\}/g, volumeTotal > 0 ? `${nVol(volumeTotal)} m³` : "o volume estimado")
+    .replace(/\{talhas\}/g, modulos.has("limpeza_torre") ? "02 Talhas" : "01 Talha")
     .replace(/\{cliente\}/g, e.cliente)
     .replace(/\{local\}/g, e.local || "local indicado pelo cliente")
     .replace(/\{servicos\}/g, minusc(servicos));
@@ -382,7 +383,10 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   escopo.push(...els("escopo"));
   add("ESCOPO DA PROPOSTA", escopo);
 
-  add("PREMISSAS", juntarListas(els("premissas")));
+  // Equipe do cálculo: a maior quantidade de pessoas num item.
+  const maxEquipe = Math.max(0, ...principais.map((i) => FUNCOES.reduce((s, f) => s + (i.equipe?.[f] || 0), 0)));
+  add("PREMISSAS", juntarListas([...els("premissas"),
+    ...(maxEquipe > 0 ? [{ t: "lista", itens: [`Equipe de trabalho composta por até ${maxEquipe} ${maxEquipe === 1 ? "profissional" : "profissionais"} (técnicos e engenheiros);`] } as Elemento] : [])]));
   add("CHECK LIST DAS ATIVIDADES", juntarChecks(els("checklist")));
   add("DESMOBILIZAÇÃO DE EQUIPAMENTO E PESSOAL", [
     { t: "p", texto: "Após a conclusão dos serviços, os equipamentos serão embalados e transportados para a nossa oficina em Itu – São Paulo." },
@@ -508,7 +512,7 @@ export const EXEMPLO_PREVIA = { cliente: "Cliente Exemplo Ltda.", local: "Campin
 /** Documento só com o texto em edição (prévia na biblioteca), com os
  *  marcadores trocados pelo exemplo. Sem capa e sem carta. */
 export function montarPrevia(b: Pick<Bloco, "secao" | "conteudo">): DocumentoProposta {
-  const sub = (s: string) => s.replace(/\{cliente\}/g, EXEMPLO_PREVIA.cliente).replace(/\{local\}/g, EXEMPLO_PREVIA.local).replace(/\{servicos\}/g, EXEMPLO_PREVIA.servicos);
+  const sub = (s: string) => s.replace(/\{volume\}/g, "254 m³").replace(/\{talhas\}/g, "01 Talha").replace(/\{cliente\}/g, EXEMPLO_PREVIA.cliente).replace(/\{local\}/g, EXEMPLO_PREVIA.local).replace(/\{servicos\}/g, EXEMPLO_PREVIA.servicos);
   return {
     capa: { titulo: "Prévia do texto", mesAno: "", cliente: EXEMPLO_PREVIA.cliente, numero: "", att: "", tel: "", email: "" },
     carta: { cidadeData: "", cliente: "", att: "", saudacao: "", ref: "", elementos: [], fecho: "" },
