@@ -80,6 +80,8 @@ export interface AjusteItem {
   diasIntegracao?: number | null;
   /** Só em itens de limpeza de sedimentos. */
   sedimento?: SedimentoAjuste;
+  /** Itens de limpeza: montagem de andaime (R$ por obra, informado pelo Comercial). */
+  andaime?: number | null;
   /** Linhas de custo editadas, pela chave da linha ("grupo|descrição"). */
   custos?: Record<string, AjusteLinha>;
   /** Preço de venda digitado (a margem passa a ser a que resulta dele). */
@@ -341,7 +343,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes 
             ...base("inspecao", i, l, "tanque", t.charAt(0).toUpperCase() + t.slice(1)),
             dias: dias ?? 1, memoria: [`${bat ? "Visual + batimetria de tanque" : "Inspeção visual de tanque"}: ${fmt(dias ?? 1)} dia(s) por tanque (parâmetro)`],
             avisos: s.includes("inspecao_costado") ? ["Inspeção pontual de costado sem dias padrão: confira os dias."] : [],
-            estimado: false, equipeTipo: "inspecao", usaRobo: true, roboPadrao: true,
+            estimado: false, equipeTipo: "inspecao", usaRobo: true, roboPadrao: false,
           });
         }
         if (s.includes("limpeza")) {
@@ -391,7 +393,7 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes 
           itens.push({
             ...base("visual_batimetria", i, l, "torre", "Fase 1: inspeção visual e batimetria"),
             dias: p.dias_visual_batimetria_torre ?? 4, memoria: [`Visual + batimetria de torre: ${fmt(p.dias_visual_batimetria_torre ?? 4)} dia(s) por torre (parâmetro)`],
-            avisos: [], estimado: false, equipeTipo: "inspecao", usaRobo: true, roboPadrao: true,
+            avisos: [], estimado: false, equipeTipo: "inspecao", usaRobo: true, roboPadrao: false,
           });
         }
         if (s.includes("limpeza")) {
@@ -640,15 +642,6 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   const resp = (x: Prep) => qPorId.get(x.b.questionarioId)?.respostas || {};
   const fixos = new Map<Prep, LinhaCusto[]>();
   const add = (x: Prep | undefined, l: LinhaCusto) => { if (x) fixos.set(x, [...(fixos.get(x) || []), l]); };
-  const primeiro = alvo(() => true);
-  add(primeiro, linha("equipamentos", "Rádios (por obra)", 1, "obra", p.custo_radios ?? 0));
-  add(primeiro, linha("outros", "Relatório impresso + mídia (por obra)", 1, "obra", p.custo_relatorio ?? 0));
-  add(alvo((x) => resp(x).seg_banheiro === "nao"), linha("equipamentos", "Banheiro químico (sem banheiro no local)", 1, "obra", p.custo_banheiro ?? 0));
-  add(alvo((x) => !!x.b.fixos?.includes("separacao")), linha("equipamentos", "Bacia de contenção (separação)", 1, "obra", p.custo_bacia ?? 0));
-  const cost = alvo((x) => !!x.b.fixos?.includes("costado"));
-  add(cost, linha("equipamentos", "Bomba de alta pressão (por obra)", 1, "obra", p.custo_bomba_alta_pressao ?? 0));
-  add(cost, linha("consumo", "Produtos de limpeza do costado (por obra)", 1, "obra", p.custo_produtos_limpeza ?? 0));
-
   // 3. Mobilizações. Padrão: uma só para a proposta. Torre e tanque de água
   //    com inspeção (Fase 1) e limpeza (Fase 2) podem ter uma mobilização por
   //    fase, cada uma com a equipe, os fretes e os dias de viagem da fase; a
@@ -685,13 +678,33 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     : [grupoDe("mobilizacao", null, ativos)];
   const grupoDoItem = (x: Prep) => grupos.find((g) => g.itens.includes(x)) || grupos[0];
 
+  // Custos fixos por obra (no primeiro item obrigatório que os usa). Com uma
+  // mobilização por fase, rádios e banheiro químico entram uma vez por fase.
+  // Relatório: um da inspeção e um da limpeza, cada um com o seu valor.
+  const ehLimpeza = (x: Prep) => /limpeza/.test(x.b.servico);
+  for (const g of grupos) {
+    const daFase = (f: (x: Prep) => boolean) => g.itens.find((x) => f(x) && !x.opcional) || g.itens.find(f);
+    add(daFase(() => true), linha("equipamentos", "Rádios (por obra)", 1, "obra", p.custo_radios ?? 0));
+    add(daFase((x) => resp(x).seg_banheiro === "nao"), linha("equipamentos", "Banheiro químico (sem banheiro no local)", 1, "obra", p.custo_banheiro ?? 0));
+  }
+  add(alvo((x) => !x.b.manual && !ehLimpeza(x)), linha("outros", "Relatório da inspeção impresso + mídia (por obra)", 1, "obra", p.custo_relatorio_inspecao ?? p.custo_relatorio ?? 0));
+  add(alvo((x) => ehLimpeza(x)), linha("outros", "Relatório da limpeza impresso + mídia (por obra)", 1, "obra", p.custo_relatorio ?? 0));
+  add(alvo((x) => !!x.b.fixos?.includes("separacao")), linha("equipamentos", "Bacia de contenção (separação)", 1, "obra", p.custo_bacia ?? 0));
+  const cost = alvo((x) => !!x.b.fixos?.includes("costado"));
+  add(cost, linha("equipamentos", "Bomba de alta pressão (por obra)", 1, "obra", p.custo_bomba_alta_pressao ?? 0));
+  add(cost, linha("consumo", "Produtos de limpeza do costado (por obra)", 1, "obra", p.custo_produtos_limpeza ?? 0));
+  // Sem energia no local: o gerador vai nos itens de limpeza do questionário
+  // (a inspeção usa o mesmo); sem limpeza, em todos os itens.
+  const qComLimpeza = new Set(ativos.filter(ehLimpeza).map((x) => x.b.questionarioId));
+  const usaGerador = (x: Prep) => resp(x).seg_energia === "nao" && (!qComLimpeza.has(x.b.questionarioId) || ehLimpeza(x));
+
   // 4. Itens de serviço com custo e preço.
   const servicos: ItemCalculado[] = preps.map((x) => {
     const { b, a, equipe, dias } = x;
     const r = resp(x);
     const custos: LinhaCusto[] = [...custosCampo(p, equipe, dias)];
     if (x.robo && dias) custos.push(linha("equipamentos", "Robô (diária de uso)", dias, "dia", p.custo_robo ?? 0));
-    if (r.seg_energia === "nao" && dias) {
+    if (usaGerador(x) && dias) {
       custos.push(linha("equipamentos", "Gerador (sem energia no local)", dias, "dia", p.custo_gerador ?? 0));
       custos.push(linha("consumo", `Combustível do gerador (${fmt(p.consumo_gerador ?? 0)} L/dia)`, r2(dias * (p.consumo_gerador ?? 0)), "L", p.custo_combustivel_gerador ?? 0));
     }
@@ -708,6 +721,8 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
       }
     }
     for (const c of b.consumo || []) custos.push({ ...c, total: r2(c.qtd * c.unitario) });
+    const andaime = ehLimpeza(x) && a.andaime != null && Number.isFinite(a.andaime) && a.andaime > 0 ? a.andaime : 0;
+    if (andaime) custos.push(linha("equipamentos", "Montagem de andaime", 1, "obra", andaime));
     custos.push(...(fixos.get(x) || []));
     const f = fecharItem(p, custos, a, aplicarAjuste(a).extras, margemPadrao);
     const { custo, preco, margemPct } = f;

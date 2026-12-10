@@ -362,7 +362,8 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
       itens: lo.linhas.map((l, k) => ({ n: String(k + 1), descricao: `${l.descricao} (opcional)`, preco: R$(u ? l.unitario ?? l.preco : l.preco), ...(u ? { unidade: l.unidade } : {}) })),
     });
   }
-  const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização, integração e execução dos serviços;`];
+  const comIntegracao = e.resultado.itens.some((i) => !i.removido && (i.integracao?.dias ?? 0) > 0);
+  const obs: string[] = [`Considerado o prazo de ${t.prazoDias.toLocaleString("pt-BR")} dias, incluindo mobilização${comIntegracao ? ", integração" : ""} e execução dos serviços;`];
   // Limpeza: o preço sai do volume de sedimentos considerado.
   for (const i of [...principais, ...opcionais]) {
     const s = i.sedimento;

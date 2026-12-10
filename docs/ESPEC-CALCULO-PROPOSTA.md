@@ -125,7 +125,7 @@ tabela depois não altera propostas já emitidas.
 | | Refeições (almoço e jantar) | 150 – 180 | R$/pessoa/dia |
 | | Comunicação | 30 – 50 | R$/pessoa/dia |
 | Equipamentos | **Robô de limpeza** | **1.890** | **R$/dia** |
-| | Rádios | 300 – 400 | R$/obra |
+| | Rádios | 300 – 400 | R$/obra (por fase) |
 | | Gerador (se não houver energia) | 400/dia ou 1.200 – 7.000/obra | — |
 | | Combustível do gerador | 7 × 30 L | R$/dia |
 | | Bomba de alta pressão | 20.000 | R$/obra |
@@ -136,7 +136,7 @@ tabela depois não altera propostas já emitidas.
 | | Floculante | 4,20 | R$/L |
 | | Polímero | 40 | R$/kg |
 | | Pigs (espuma, escovas, placa calibradora, flex) | 504 – 2.335 | R$/un. |
-| Relatório | Impresso + mídia | 800 – 1.500 | R$/obra |
+| Relatório | Impresso + mídia: inspeção 1.000, limpeza 1.500 | 800 – 1.500 | R$/obra |
 | Percentuais | Impostos | 21% | do preço |
 | | Comissão | 3% | do preço |
 | | Negociação | 2% | do preço |
@@ -303,7 +303,7 @@ onde a especificação deixava em aberto, todas ajustáveis:
 | Veículos | 1 veículo a cada 4 pessoas. |
 | Mobilização | Equipe que viaja = maior equipe em sequência + equipes em paralelo. Como a coluna MOB./DESMOB. da planilha 55MG26: diárias de viagem; aérea: passagens (frete aéreo informado pelo Comercial; em branco, estimativa por pessoa), translado ida e volta (2 trechos) e veículo no destino; rodoviária: veículo + combustível de viagem; nos dias de viagem, hotel, comunicação e refeições. Fretes informados pelo Comercial em cada proposta (R$ total, ida e volta; obrigatórios para aprovar e enviar, 0 se não houver): frete de caminhão, caminhão munck, empilhadeira e frete aéreo. Uma mobilização por fase (opção do Comercial em torre e tanque de água com Fase 1 = inspeção/visual/batimetria e Fase 2 = limpeza): dois itens, "Fase 1" (com a integração) e "Fase 2", cada um com a equipe, os fretes, os dias de viagem, a margem e os custos extras da fase; Fase 2 toda opcional deixa a mobilização dela opcional, e na resposta do cliente ela entra só se algum serviço da Fase 2 for aceito. O antigo "nº de mobilizações" maior que 1 vira uma por fase. Distância em km informada pelo Comercial; em branco usa a faixa rodoviária e marca "estimado". |
 | Integração | O maior número de dias entre os questionários; "sim" sem duração = 1 dia, estimado. |
-| Custos por obra | Rádios e relatório no primeiro item obrigatório; banheiro químico, bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. |
+| Custos por obra | Rádios e banheiro químico (sem banheiro no local) no primeiro item obrigatório de cada mobilização (uma vez por fase com uma mobilização por fase). Relatório por serviço: o da inspeção (`custo_relatorio_inspecao`, R$ 1.000) no primeiro item de inspeção e o da limpeza (`custo_relatorio`, R$ 1.500) no primeiro item de limpeza. Bacia (separação), bomba de alta pressão e produtos de limpeza (costado) no primeiro item que os usa. Sem energia: gerador e combustível só nos itens de limpeza do questionário (sem limpeza, em todos). Robô desligado por padrão na visual/batimetria de torre e tanque de água (como na planilha 55MG26). Montagem de andaime: valor em R$ informado pelo Comercial no item de limpeza (sem justificativa). |
 | Ajustes | Dias, equipe, margem do item, custos extras, linhas de custo editadas (quantidade e valor unitário, pela chave "grupo\|descrição" da linha; mobilização inclusive) e preço final digitado (a margem do item passa a ser a que resulta do preço; abaixo do mínimo vai para a Gerência) exigem justificativa. Opcional, paralelo, robô, remover e o texto do item no documento (título e descrição) não exigem. Item manual (id "manual:…"): título, dias, equipe e custos extras informados pelo Comercial; custa como os outros itens (diárias, estadia e transporte da equipe), entra na equipe que viaja e, com uma mobilização por fase, na fase escolhida (Fase 1 se não escolher). |
 | Fotografia | A proposta guarda os parâmetros e as respostas revisadas do momento. Se o questionário for revisado de novo ou a tabela mudar, a tela avisa e o Comercial escolhe recalcular. |
 

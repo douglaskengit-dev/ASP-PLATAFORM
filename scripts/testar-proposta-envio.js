@@ -148,6 +148,8 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
   assert.equal(op.length, 2);
   assert.deepEqual(op[1].itens.map((i) => i.unidade), ["R$/m³"]);
   assert.ok(!op[1].itens[0].descricao.includes("inclui"));
+  // Prazo: sem integração, o texto não fala dela.
+  assert.match(textoDe(doc), /incluindo mobilização e execução dos serviços/);
   // Sem as opções: tabela como antes.
   const antes = exemplo([TORRE]).secoes.find((s) => s.titulo === "PREÇOS").elementos.find((e) => e.t === "precos");
   assert.equal(antes.comUnidade, false);

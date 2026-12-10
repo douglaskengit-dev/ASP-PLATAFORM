@@ -32,7 +32,7 @@ const { validarAjustes } = require(path.join(RAIZ, "lib/propostas/ajustes.ts"));
 
 // ('chave', 'grupo', 'rótulo', valor, ...
 const P = {};
-for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql", "20261227100000_asp_diaria_viagem_eng_senior.sql"]) {
+for (const f of ["20261204100000_asp_precificacao_parametros.sql", "20261207100000_asp_propostas.sql", "20261227100000_asp_diaria_viagem_eng_senior.sql", "20261229100000_asp_relatorio_inspecao.sql"]) {
   const sql = fs.readFileSync(path.join(RAIZ, "supabase/migrations", f), "utf8");
   for (const m of sql.matchAll(/\('([a-z_]+)',\s*'[a-z_]+',\s*'[^']*',\s*([\d.]+),/g)) P[m[1]] = Number(m[2]);
 }
@@ -435,6 +435,38 @@ test("envio só de aprovada; encerrada não muda; validade e datas", () => {
   assert.ok("erro" in fluxo.validarValidadeDias("0"));
   assert.ok("erro" in fluxo.validarValidadeDias("2,5"));
   assert.equal(fluxo.somarDias("2026-12-20", 30), "2027-01-19");
+});
+
+test("planilha 55MG26: visual sem robô e sem gerador; relatório, rádios e banheiro por fase; andaime na limpeza", () => {
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_energia: "nao", seg_banheiro: "nao",
+    equipamentos: [{ tag: "TR-5902", celulas: "12", comprimento: "50", largura: "20", sedimentos: "10" }] } }];
+  const r0 = proposta(q, { distanciaKm: 1900 });
+  const vis = r0.itens.find((i) => i.servico === "visual_batimetria"), limp = r0.itens.find((i) => i.servico === "limpeza");
+  const tem = (i, d) => i.custos.some((c) => c.descricao.startsWith(d));
+  assert.equal(vis.robo, false, "robô desligado por padrão na visual");
+  assert.ok(!tem(vis, "Gerador") && tem(limp, "Gerador"), "gerador só na limpeza");
+  assert.equal(vis.custos.find((c) => c.descricao.startsWith("Relatório da inspeção")).total, 1000);
+  assert.equal(limp.custos.find((c) => c.descricao.startsWith("Relatório da limpeza")).total, 1500);
+  // Uma mobilização: rádios e banheiro uma vez (no primeiro item obrigatório).
+  const n = (r, d) => r.itens.flatMap((i) => i.custos).filter((c) => c.descricao.startsWith(d)).length;
+  assert.deepEqual([n(r0, "Rádios"), n(r0, "Banheiro")], [1, 1]);
+  // Uma por fase: uma vez em cada fase. Visual igual à coluna VISUAL E BATIMETRIA da planilha (30.460).
+  const eq4 = { eng_senior: 1, engenheiro: 1, tecnico: 1, auxiliar: 1 };
+  const aj = { mobilizacao: { fretes: { porFase: true } }, [vis.id]: { equipe: eq4, dias: 4, justificativa: "planilha" },
+    [limp.id]: { equipe: eq4, andaime: 25000, justificativa: "planilha" } };
+  const r = proposta(q, { distanciaKm: 1900, ajustes: aj });
+  assert.deepEqual([n(r, "Rádios"), n(r, "Banheiro")], [2, 2]);
+  perto(r.itens.find((i) => i.id === vis.id).custo, 30460);
+  const l2 = r.itens.find((i) => i.id === limp.id);
+  assert.equal(l2.custos.find((c) => c.descricao === "Montagem de andaime").total, 25000);
+  // Sem limpeza no questionário: o gerador fica na inspeção.
+  const so = proposta([{ ...q[0], respostas: { ...q[0].respostas, servicos: ["visual_batimetria"] } }]);
+  assert.ok(tem(so.itens.find((i) => i.servico === "visual_batimetria"), "Gerador"));
+  // Validação: andaime só em limpeza, sem justificativa.
+  const ids = new Set(r0.itens.map((i) => i.id));
+  assert.equal(validarAjustes({ [limp.id]: { andaime: 25000 } }, ids).ajustes[limp.id].andaime, 25000);
+  assert.equal(validarAjustes({ [vis.id]: { andaime: 25000 } }, ids).ajustes[vis.id], undefined);
+  assert.ok("erro" in validarAjustes({ [limp.id]: { andaime: -1 } }, ids));
 });
 
 test("edição item a item: linhas de custo, preço final e texto do item", () => {
