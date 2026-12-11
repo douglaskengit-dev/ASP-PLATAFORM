@@ -64,12 +64,9 @@ export default async function PaginaInicial() {
       <div className="landing-conteudo">
         <Image src="/assets/asp-logo-branco.svg" alt="ASP — Advanced Services Provider" width={238} height={88} priority />
 
-        <div className="landing-hero">
-          <Image className="landing-mascote" src="/assets/asp-mascote.svg" alt="" aria-hidden="true" width={110} height={127} priority />
-          <h1 className="landing-titulo">
-            <span>Soluções em inspeção</span> <span>robótica industrial</span>
-          </h1>
-        </div>
+        <h1 className="landing-titulo">
+          <span>Soluções em inspeção</span> <span>robótica industrial</span>
+        </h1>
 
         {sessao.tipo === "ativo" ? (
           <>
@@ -94,7 +91,7 @@ export default async function PaginaInicial() {
           </>
         ) : (
           <>
-            <p className="landing-sub">Sistema interno de gestão de projetos e Ordens de Serviço.</p>
+            <p className="landing-sub">Plataforma ASP: do questionário do cliente ao relatório final.</p>
             <Link href="/login" className="landing-cta">Acessar o sistema →</Link>
           </>
         )}
