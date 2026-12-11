@@ -74,7 +74,7 @@ export function tanqueDaLinha(q: QuestionarioDoPlano, l: Record<string, string> 
   }
   if (!l) { avisos.push("Linha do equipamento não encontrada no questionário: preencha o tanque."); return { tanque: t, avisos }; }
   const r = q.respostas || {};
-  // Torre: a "bacia" de uma célula é retangular; os outros tipos só têm formato em água.
+  // Torre: a bacia é retangular (medidas da bacia inteira); os outros tipos só têm formato em água.
   const formato = q.tipo === "torre" || l.formato === "retangular" ? "retangular" : "circular";
   t.formato = formato;
   const d = num(l.diametro), c = num(l.comprimento), w = num(l.largura), h = num(l.altura);

@@ -65,7 +65,7 @@ Produtividade padrão **400 m²/dia**; preparação **2 dias** (planilha 63MG26)
 
 ### 4.2 Limpeza de sedimentos (tanque de água, tanque de produto, torre)
 ```
-Área do fundo = π × (D/2)²  (circular)   ou   C × L  (retangular; torre: soma das células)
+Área do fundo = π × (D/2)²  (circular)   ou   C × L  (retangular; torre: bacia inteira, sem multiplicar pelas células)
 Volume        = área × altura média de sedimentos (m)
 Rendimento    = vazão da bomba (m³/h) × horas de trabalho por dia
 Dias          = ⌈ (volume ÷ rendimento) × 1,15 ⌉ + dias de montagem
@@ -481,3 +481,11 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     lista em `gp_propostas_config.documentos_asp` (migração
     20270101100000). Os marcados (`documento_dados.documentosAsp`) saem na
     seção final "DOCUMENTOS ASP", uma página por página.
+  - Questionário (dez/2026): na torre, comprimento e largura são da bacia
+    inteira (o texto "de uma célula" saiu) e a área do fundo deixou de ser
+    multiplicada pela quantidade de células. Pergunta do munck: "Caso seja
+    necessário guindaste ou caminhão munck…, a empresa disponibilizará?".
+  - C-Scan de exemplo pelo formato do tanque (dez/2026): tanques de água ou
+    de produto todos circulares usam `cscan-circular.jpg`; torre e tanque
+    retangular usam `cscan.jpg`. Enquanto o arquivo circular não existir na
+    pasta do modelo, sai a imagem geral (`RESERVA` em arquivos.ts).

@@ -410,9 +410,10 @@ function itensDoQuestionario(p: Parametros, q: QuestionarioCalculo, aj: Ajustes 
           });
         }
         if (s.includes("limpeza")) {
-          const cel = num(l.celulas), c = num(l.comprimento), w = num(l.largura);
-          const area = cel != null && c != null && w != null ? cel * c * w : null;
-          const texto = area != null ? `Área do fundo = ${fmt(cel!)} células × ${fmt(c!)} × ${fmt(w!)} = ${fmt(area)} m²` : "Área do fundo: células ou medidas em branco";
+          // Comprimento e largura são da bacia inteira da torre (não de uma célula).
+          const c = num(l.comprimento), w = num(l.largura);
+          const area = c != null && w != null ? c * w : null;
+          const texto = area != null ? `Área do fundo = ${fmt(c!)} × ${fmt(w!)} = ${fmt(area)} m²` : "Área do fundo: medidas da bacia em branco";
           const lp = limpezaSedimentos(p, r, area, texto, num(l.sedimentos), p.dias_montagem_torre ?? 2, "Montagem/desmontagem na torre", aj[id("limpeza", i)]?.sedimento);
           const depende = s.includes("visual_batimetria");
           itens.push({

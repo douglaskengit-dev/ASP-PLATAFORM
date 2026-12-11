@@ -190,6 +190,19 @@ export function tabelaEquipamentos(q: QuestionarioMontagem, itens: ItemCalculado
 }
 
 /** Blocos que entram: ativos, do módulo da proposta (ou ligados à mão). */
+/** Todos os tanques da proposta são circulares? Torre de resfriamento e
+ *  tanque marcado como retangular contam como retangular; sem tanque, não. */
+export function tanqueCircular(questionarios: QuestionarioMontagem[]): boolean {
+  let tanques = 0;
+  for (const q of questionarios) {
+    if (q.tipo === "torre") return false;
+    if (q.tipo !== "agua" && q.tipo !== "produto") continue;
+    const linhas = Array.isArray(q.respostas?.equipamentos) ? (q.respostas.equipamentos as Record<string, unknown>[]) : [];
+    for (const l of linhas) { if (l?.formato === "retangular") return false; tanques++; }
+  }
+  return tanques > 0;
+}
+
 export function blocosEscolhidos(blocos: Bloco[], modulos: Set<string>, ligados: Record<string, boolean> = {}): Bloco[] {
   return blocos
     .filter((b) => b.ativo && (ligados[b.id] ?? b.modulos.some((m) => modulos.has(m))))
@@ -378,7 +391,11 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
     .replace(/\{local\}/g, e.local || "local indicado pelo cliente")
     .replace(/\{servicos\}/g, minusc(servicos));
 
-  const escolhidos = blocosEscolhidos(e.blocos, modulos, d.blocos).map((b) => ({ ...b, conteudo: b.conteudo.map((x) => trocar(x, sub)) }));
+  // C-Scan de exemplo conforme o formato do tanque (circular ou retangular).
+  const circular = tanqueCircular(e.questionarios);
+  const cscan = (x: Elemento): Elemento => (circular && x.t === "imagens"
+    ? { ...x, itens: x.itens.map((i) => (i.src === "modelo:cscan.jpg" ? { ...i, src: "modelo:cscan-circular.jpg" } : i)) } : x);
+  const escolhidos = blocosEscolhidos(e.blocos, modulos, d.blocos).map((b) => ({ ...b, conteudo: b.conteudo.map((x) => cscan(trocar(x, sub))) }));
   const da = (secao: SecaoBloco) => escolhidos.filter((b) => b.secao === secao);
   const els = (secao: SecaoBloco) => da(secao).flatMap((b) => b.conteudo);
   /** A seção só existe se tiver algum bloco além dos gerais. */
