@@ -502,3 +502,7 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     uma mobilização só. Proposta com a mobilização já ajustada (fretes,
     preço, dias) e sem a escolha gravada continua com uma. A tela grava a
     escolha em vigor ao mexer na mobilização.
+
+### Margem de dias por item de limpeza
+
+No quadro Cálculo de sedimentos, o Comercial pode informar a Margem de dias (%) do bombeamento daquele item (`ajustes[id].sedimento.margem`, 0 a 200). Em branco vale `pct_seguranca_dias` da tabela de preços. Entra nos dias de bombeamento (prazo e custo) e no floculante e polímero; pede justificativa, como os outros dados de sedimento. Os demais serviços continuam com a margem da tabela.
