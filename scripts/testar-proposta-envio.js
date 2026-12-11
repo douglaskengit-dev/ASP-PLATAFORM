@@ -414,6 +414,23 @@ test("Desenho do cliente: anexo do questionário entra no Escopo, depois da tabe
   delete require.cache[alvo];
 });
 
+test("C-Scan de exemplo: circular para tanque circular, retangular para torre e tanque retangular", () => {
+  const { tanqueCircular } = require(path.join(RAIZ, "lib/propostas/envio/montar.ts"));
+  const fontes = (doc) => JSON.stringify(doc.secoes).match(/modelo:cscan[a-z-]*\.jpg/g) || [];
+  assert.ok(tanqueCircular([AGUA]));
+  assert.deepEqual(fontes(exemplo([AGUA])), ["modelo:cscan-circular.jpg"]);
+  const RET = { ...AGUA, respostas: { ...AGUA.respostas, equipamentos: [{ ...AGUA.respostas.equipamentos[0], formato: "retangular", comprimento: "10", largura: "5" }] } };
+  assert.ok(!tanqueCircular([RET]));
+  assert.deepEqual(fontes(exemplo([RET])), ["modelo:cscan.jpg"]);
+  assert.ok(!tanqueCircular([TORRE]) && !tanqueCircular([AGUA, TORRE]) && !tanqueCircular([]));
+});
+
+test("C-Scan circular: sem arquivo próprio, usa a imagem geral", async () => {
+  const { lerImagem } = require(path.join(RAIZ, "lib/propostas/envio/arquivos.ts"));
+  const circ = await lerImagem("modelo:cscan-circular.jpg");
+  assert.ok(circ && circ.largura > 100, "a imagem sai mesmo sem o arquivo circular");
+});
+
 test("Check list da proposta: o ajuste do Comercial substitui o padrão", () => {
   const padrao = exemplo([AGUA]).secoes.find((s) => s.titulo === "CHECK LIST DAS ATIVIDADES").elementos;
   assert.equal(padrao.length, 1);

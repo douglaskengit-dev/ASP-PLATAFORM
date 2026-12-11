@@ -12,6 +12,8 @@ export async function lerModeloDocx(): Promise<Buffer> {
 export interface ImagemLida { dados: Buffer; formato: "jpg" | "png"; largura: number; altura: number }
 
 const cache = new Map<string, ImagemLida | null>();
+/** Imagem usada quando a variante não existe na pasta do modelo. */
+const RESERVA: Record<string, string> = { "cscan-circular.jpg": "cscan.jpg" };
 
 /** "modelo:arquivo.jpg" → imagem da pasta do modelo; "foto:<uuid>.jpg" →
  *  foto enviada para a biblioteca (storage). Outra origem ou arquivo
@@ -21,11 +23,15 @@ export async function lerImagem(src: string): Promise<ImagemLida | null> {
   let r: ImagemLida | null = null;
   const m = /^modelo:([a-z0-9][a-z0-9-]*\.(jpg|png))$/i.exec(src);
   if (m) {
-    try {
-      const dados = await readFile(join(PASTA(), "imagens", m[1]));
-      const t = tamanhoImagem(dados);
-      if (t) r = { dados, ...t };
-    } catch { r = null; }
+    // Variante que ainda não tem arquivo próprio usa a imagem geral (ex.: C-Scan circular).
+    for (const nome of [m[1], RESERVA[m[1]]]) {
+      if (!nome || r) continue;
+      try {
+        const dados = await readFile(join(PASTA(), "imagens", nome));
+        const t = tamanhoImagem(dados);
+        if (t) r = { dados, ...t };
+      } catch { r = null; }
+    }
   }
   const f = /^foto:([0-9a-f-]{36}\.(jpg|png))$/.exec(src);
   if (f) {

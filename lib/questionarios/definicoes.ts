@@ -145,7 +145,7 @@ const ESTRUTURA: Secao = {
       ajuda: "Se não, a ASP leva banheiro químico." },
     { id: "seg_apoio", tipo: "simnao", rotulo: "Há um espaço para a ASP deixar e guardar os equipamentos durante o serviço?" },
     { id: "seg_caminhao", tipo: "simnao", rotulo: "Um caminhão consegue chegar perto do equipamento?", ajuda: "Para descarregar bombas, mangueiras e o robô." },
-    { id: "seg_guindaste", tipo: "simnao", rotulo: "Será preciso guindaste ou caminhão munck para levar o material até o ponto de trabalho?",
+    { id: "seg_guindaste", tipo: "simnao", rotulo: "Caso seja necessário guindaste ou caminhão munck para levar o material até o ponto de trabalho, a empresa disponibilizará?",
       ajuda: "Ex.: acesso pelo teto do tanque ou por local elevado. Munck é o caminhão com guindaste." },
   ],
 };
@@ -334,12 +334,12 @@ export const QUESTIONARIOS: Record<TipoQuestionario, DefinicaoQuestionario> = {
           opcoes: op(["descarte", "Pode ser descartada direto"], ["separacao", "Precisa separar o sedimento em bolsas filtrantes (geobags): custo maior"]),
           mostrarSe: [{ campo: "servicos", valor: "limpeza" }] },
       ] },
-      { titulo: "Torres", descricao: "Um bloco por torre. Medidas da bacia de uma célula em metros (m); sedimento em centímetros (cm).", campos: [
+      { titulo: "Torres", descricao: "Um bloco por torre. Medidas da bacia em metros (m); sedimento em centímetros (cm).", campos: [
         { id: "equipamentos", tipo: "tabela", rotulo: "Torres", item: "torre", minimo: 1, calculo: true, colunas: [
           { id: "tag", rotulo: "Identificação da torre", tipo: "texto", calculo: true, exemplo: "Ex.: TR-01" },
           { id: "celulas", rotulo: "Quantidade de células", tipo: "numero", unidade: "un.", calculo: true, exemplo: "Ex.: 4" },
-          { id: "comprimento", rotulo: "Comprimento da bacia de uma célula", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
-          { id: "largura", rotulo: "Largura da bacia de uma célula", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
+          { id: "comprimento", rotulo: "Comprimento da bacia", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
+          { id: "largura", rotulo: "Largura da bacia", tipo: "numero", unidade: "m", calculo: true, exemplo: "Ex.: 10" },
           { id: "sedimentos", rotulo: "Altura média do sedimento na bacia", tipo: "numero", unidade: "cm", calculo: true, exemplo: "Ex.: 10" },
           { id: "ultima_limpeza", rotulo: "Quando foi a última limpeza?", tipo: "texto", exemplo: "Ex.: jan/2024 ou nunca" },
         ] },

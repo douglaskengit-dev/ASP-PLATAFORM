@@ -71,12 +71,14 @@ test("margem abaixo da mínima é sinalizada", () => {
   assert.equal(r.totais.abaixoMinimo, true);
 });
 
-test("torre: sedimentos por células, montagem e separação com geobag", () => {
+test("torre: sedimentos pela bacia inteira, montagem e separação com geobag", () => {
   const r = proposta([{ id: "t", tipo: "torre", respostas: {
     servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_hora_inicio: "8", seg_hora_fim: "17",
-    equipamentos: [{ tag: "TR-1", celulas: "12", comprimento: "10", largura: "10", sedimentos: "10" }],
+    equipamentos: [{ tag: "TR-1", celulas: "12", comprimento: "40", largura: "30", sedimentos: "10" }],
   } }]);
   const [fase1, fase2] = servicos(r);
+  // Comprimento e largura são da bacia inteira: as células não multiplicam a área.
+  assert.equal(fase2.sedimento.area, 1200);
   assert.equal(fase1.diasCalculados, 4);
   // 1200 m² × 0,1 = 120 m³; 1,5 × 6 h = 9 m³/dia → ⌈13,33 × 1,15⌉ = 16 + 2 montagem
   assert.equal(fase2.diasCalculados, 18);
@@ -147,7 +149,7 @@ test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)",
   const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["limpeza"], descarte: "separacao",
     equipamentos: [{ tag: "TR-5902", celulas: "12", comprimento: "50", largura: "20", sedimentos: "10" }] } }];
   const semAjuste = servicos(proposta(q))[0];
-  assert.equal(semAjuste.sedimento.volume, 1200);
+  assert.equal(semAjuste.sedimento.volume, 100);
   const id = semAjuste.id;
   const aj = { [id]: { sedimento: { area: 996.8, alturaCm: 25.49, vazao: 1.2 }, justificativa: "batimetria" } };
   const it = servicos(proposta(q, { ajustes: aj }))[0];
