@@ -174,10 +174,26 @@ export interface ItemCalculado {
   manual?: boolean;
 }
 
+/** Dias da proposta (itens principais): operação (serviços, no total e por
+ *  fase), viagem de mobilização e desmobilização e integração de segurança.
+ *  Operação + mobilização + integração = prazo. */
+export interface ResumoDias {
+  operacao: number; operacaoComOpcionais: number;
+  /** Fase 1 (inspeção) e Fase 2 (limpeza); vazio quando a proposta não tem fases.
+   *  `dias` = itens principais; `comOpcionais` inclui os opcionais. */
+  fases: { fase: 1 | 2; dias: number; comOpcionais: number }[];
+  mobilizacao: number; mobilizacaoComOpcionais: number;
+  /** Uma linha por mobilização (com a fase, quando há uma por fase). */
+  mobilizacoes: { fase?: 1 | 2; dias: number; opcional: boolean }[];
+  integracao: number;
+}
+
 export interface Totais {
   custo: number; preco: number; impostos: number; comissao: number; negociacao: number; margem: number; margemPct: number;
   custoComOpcionais: number; precoComOpcionais: number;
   prazoDias: number; prazoComOpcionais: number;
+  /** Dias do prazo abertos para a apresentação ao cliente. */
+  dias: ResumoDias;
   /** Margem total abaixo do mínimo, ou algum opcional abaixo do mínimo
    *  (se o cliente aceitar o opcional, ele entra no valor aceito). */
   abaixoMinimo: boolean; margemMinima: number;
@@ -887,6 +903,21 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     const seq = serv.filter((i) => !i.paralelo).reduce((s, i) => s + i.dias, 0);
     return fixo + Math.max(seq, ...serv.filter((i) => i.paralelo).map((i) => i.dias));
   };
+  // Dias para a apresentação ao cliente: operação = serviços (mesma regra do prazo).
+  const operacaoDe = (l: ItemCalculado[]) => prazo(l.filter((i) => i.tipo === "servico"));
+  const fasePorId = new Map(ativos.map((x) => [x.b.id, faseDe(x)]));
+  const servValidos = validos.filter((i) => i.tipo === "servico");
+  const comFases = servValidos.length > 0 && servValidos.every((i) => fasePorId.get(i.id) != null);
+  const mobsValidas = validos.filter((i) => i.tipo !== "servico"), mobsPrincipais = mobsValidas.filter((i) => !i.opcional);
+  const daFase = (l: ItemCalculado[], fase: 1 | 2) => operacaoDe(l.filter((i) => fasePorId.get(i.id) === fase));
+  const viagemDe = (i: ItemCalculado) => i.viagem?.dias ?? Math.max(0, i.dias - (i.integracao?.dias ?? 0));
+  const resumoDias: ResumoDias = {
+    operacao: operacaoDe(principais), operacaoComOpcionais: operacaoDe(validos),
+    fases: comFases ? ([1, 2] as const).map((fase) => ({ fase, dias: daFase(principais, fase), comOpcionais: daFase(validos, fase) })).filter((f) => f.comOpcionais > 0) : [],
+    mobilizacao: mobsPrincipais.reduce((s, i) => s + viagemDe(i), 0), mobilizacaoComOpcionais: mobsValidas.reduce((s, i) => s + viagemDe(i), 0),
+    mobilizacoes: mobsValidas.map((i) => ({ ...(i.fase ? { fase: i.fase } : {}), dias: viagemDe(i), opcional: i.opcional })),
+    integracao: mobsPrincipais.reduce((s, i) => s + (i.integracao?.dias ?? 0), 0),
+  };
   const preco = soma(principais, "preco"), custo = soma(principais, "custo");
   const pc = (k: string) => (p[k] ?? 0) / 100;
   const impostos = r2(preco * pc("pct_impostos")), comissao = r2(preco * pc("pct_comissao")), negociacao = r2(preco * pc("pct_negociacao"));
@@ -905,7 +936,7 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
     totais: {
       custo, preco, impostos, comissao, negociacao, margem, margemPct,
       custoComOpcionais: soma(validos, "custo"), precoComOpcionais: soma(validos, "preco"),
-      prazoDias: prazo(principais), prazoComOpcionais: prazo(validos),
+      prazoDias: prazo(principais), prazoComOpcionais: prazo(validos), dias: resumoDias,
       abaixoMinimo: (preco > 0 && margemPct < margemMinima - 0.005) || opcionalAbaixoMinimo, margemMinima, opcionalAbaixoMinimo,
     },
     avisos,

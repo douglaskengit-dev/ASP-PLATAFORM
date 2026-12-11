@@ -400,6 +400,42 @@ test("prazo considera item em paralelo mais longo que a sequência", () => {
   const [, b] = servicos(proposta(q));
   const r = proposta(q, { ajustes: { [b.id]: { paralelo: true } } });
   assert.equal(r.totais.prazoDias, r.itens[0].dias + b.dias);
+  // Dias da proposta: operação = serviços (paralelo não soma); sem fases no costado.
+  const d = r.totais.dias;
+  assert.equal(d.operacao, b.dias);
+  assert.deepEqual(d.fases, []);
+  assert.equal(d.operacao + d.mobilizacao + d.integracao, r.totais.prazoDias);
+});
+
+test("dias da proposta: operação por fase, mobilização por fase e integração somam o prazo", () => {
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], seg_integracao: "sim", seg_integracao__detalhe: "2",
+    equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
+  // A limpeza depois da batimetria nasce opcional; aqui entra no total.
+  const lim = servicos(proposta(q)).find((i) => i.servico === "limpeza");
+  const firme = { [lim.id]: { opcional: false } };
+  const r = proposta(q, { ajustes: firme });
+  const s = servicos(r), d = r.totais.dias;
+  const f1 = s.filter((i) => i.fase === 1).reduce((a, i) => a + i.dias, 0), f2 = s.filter((i) => i.fase === 2).reduce((a, i) => a + i.dias, 0);
+  assert.ok(f1 > 0 && f2 > 0);
+  assert.deepEqual(d.fases, [{ fase: 1, dias: f1, comOpcionais: f1 }, { fase: 2, dias: f2, comOpcionais: f2 }]);
+  assert.equal(d.operacao, f1 + f2);
+  assert.equal(d.integracao, 2);
+  assert.deepEqual(d.mobilizacoes.map((m) => m.fase), [1, 2]);
+  assert.equal(d.mobilizacao, d.mobilizacoes[0].dias + d.mobilizacoes[1].dias);
+  assert.equal(d.operacao + d.mobilizacao + d.integracao, r.totais.prazoDias);
+  // Uma mobilização só: as fases da operação continuam aparecendo.
+  const uma = proposta(q, { ajustes: { ...firme, mobilizacao: { fretes: { porFase: false } } } }).totais.dias;
+  assert.deepEqual(uma.fases, d.fases);
+  assert.equal(uma.mobilizacoes.length, 1);
+  assert.equal(uma.mobilizacoes[0].fase, undefined);
+  // Limpeza opcional: sai da operação principal e aparece no total com opcionais.
+  const op = proposta(q).totais.dias;
+  assert.equal(op.operacao, f1);
+  assert.equal(op.operacaoComOpcionais, f1 + f2);
+  assert.deepEqual(op.fases, [{ fase: 1, dias: f1, comOpcionais: f1 }, { fase: 2, dias: 0, comOpcionais: f2 }]);
+  assert.deepEqual(op.mobilizacoes.map((m) => m.opcional), [false, true]);
+  assert.equal(op.mobilizacaoComOpcionais, d.mobilizacao);
+  assert.ok(op.mobilizacao < op.mobilizacaoComOpcionais);
 });
 
 test("integração aceita dias quando o cliente não pediu; ajuste antigo do item integração passa para a mobilização", () => {

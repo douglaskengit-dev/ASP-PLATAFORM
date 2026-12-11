@@ -12,7 +12,7 @@ import { lerNumeroDecimal } from "@/lib/validacao/precificacao";
 import { QUESTIONARIOS } from "@/lib/questionarios/definicoes";
 import {
   calcularProposta, FRETES, FUNCOES, PREFIXO_MANUAL, ROTULO_FUNCAO, ROTULO_GRUPO, pessoas, valorFrete,
-  type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type LinhaCusto, type Parametros,
+  type AjusteItem, type Ajustes, type ChaveFrete, type Fretes, type Funcao, type GrupoCusto, type ItemCalculado, type LinhaCusto, type Parametros, type Totais,
 } from "@/lib/propostas/calculo";
 import { ajusteMudaCalculo, LIMITES_SEDIMENTO, validarAjustes } from "@/lib/propostas/ajustes";
 import type { QuestionarioDaProposta } from "@/lib/propostas/api";
@@ -261,6 +261,8 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
           <div><span className="detalhe">Prazo</span><div style={{ fontSize: 18, fontWeight: 700 }}>{nDias(t.prazoDias)} dias{t.prazoComOpcionais !== t.prazoDias ? ` (${nDias(t.prazoComOpcionais)} com opcionais)` : ""}</div></div>
           <div><span className="detalhe">Margem</span><div style={{ fontSize: 18, fontWeight: 700, color: t.margemPct < t.margemMinima - 0.005 ? "var(--perigo)" : "var(--sucesso)" }}>{t.margemPct < t.margemMinima - 0.005 ? "⚠ " : "✓ "}{pct(t.margemPct)}</div></div>
         </div>
+        <div style={{ display: "flex", gap: "8px 56px", flexWrap: "wrap", alignItems: "flex-start" }}>
+        <div>
         <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="composicao">Composição do preço</p>
         <table aria-labelledby="composicao" style={{ borderCollapse: "collapse", fontSize: 14 }}>
           <tbody>
@@ -271,6 +273,9 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
             <tr style={{ borderTop: "1px solid var(--borda)", fontWeight: 700 }}><td style={{ padding: "4px 16px 2px 0" }}>Preço</td><td style={{ textAlign: "right", padding: "4px 12px 2px" }}>{R$(t.preco)}</td><td style={{ textAlign: "right" }}>100%</td></tr>
           </tbody>
         </table>
+        </div>
+        {t.dias && <QuadroDias t={t} />}
+        </div>
         {t.abaixoMinimo && <p role="alert" style={{ color: "var(--perigo)", fontWeight: 600, margin: "10px 0 0" }}>
           ⚠ {t.margemPct < t.margemMinima - 0.005 ? `Margem abaixo de ${pct(t.margemMinima)}` : `Item opcional com margem abaixo de ${pct(t.margemMinima)}`}: a proposta vai precisar de aprovação da Gerência.
         </p>}
@@ -621,6 +626,42 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
         </tr>
       )}
     </>
+  );
+}
+
+/** Dias da proposta para a apresentação ao cliente: operação em destaque,
+ *  por fase, e os dias de mobilização e integração (somam o prazo). */
+function QuadroDias({ t }: { t: Totais }) {
+  const d = t.dias;
+  const dias = (n: number) => `${nDias(n)} ${n === 1 ? "dia" : "dias"}`;
+  // Principal e, quando difere, o total com os itens opcionais.
+  const valor = (n: number, com: number) => (com === n ? dias(n) : n === 0 ? <>{dias(com)} <span className="detalhe">(opcional)</span></> : <>{dias(n)} <span className="detalhe">({nDias(com)} com opcionais)</span></>);
+  const nomeFase = { 1: "Fase 1: inspeção", 2: "Fase 2: limpeza" } as const;
+  const porMob = d.mobilizacoes.filter((m) => m.fase);
+  const fora: [string, number, number, string?][] = [
+    ["Mobilização e desmobilização", d.mobilizacao, d.mobilizacaoComOpcionais, porMob.length > 1 ? porMob.map((m) => `Fase ${m.fase}: ${nDias(m.dias)}`).join(" · ") : undefined],
+    ...(d.integracao > 0 ? [["Integração de segurança", d.integracao, d.integracao] as [string, number, number]] : []),
+  ];
+  const cel = { padding: "2px 16px 2px 0" }, val = { textAlign: "right" as const, padding: "2px 0 2px 12px", whiteSpace: "nowrap" as const };
+  return (
+    <div>
+      <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="dias-proposta">Dias da proposta</p>
+      <div style={{ marginBottom: 6 }}>
+        <span className="detalhe">Dias em operação</span>
+        <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>{dias(d.operacao)}
+          {d.operacaoComOpcionais !== d.operacao && <span className="detalhe" style={{ fontSize: 14, fontWeight: 400 }}> ({nDias(d.operacaoComOpcionais)} com opcionais)</span>}</div>
+      </div>
+      <table aria-labelledby="dias-proposta" style={{ borderCollapse: "collapse", fontSize: 14 }}>
+        <tbody>
+          {d.fases.map((f) => <tr key={f.fase}><td style={cel}>{nomeFase[f.fase]}</td><td style={val}>{valor(f.dias, f.comOpcionais)}</td></tr>)}
+          {fora.map(([r, v, com, nota]) => (
+            <tr key={r} style={r === fora[0][0] && d.fases.length ? { borderTop: "1px solid var(--borda)" } : undefined}>
+              <td style={cel}>{r}{nota && <span className="detalhe"> ({nota})</span>}</td><td style={val}>{valor(v, com)}</td></tr>
+          ))}
+          <tr style={{ borderTop: "1px solid var(--borda)", fontWeight: 700 }}><td style={{ padding: "4px 16px 2px 0" }}>Prazo total</td><td style={{ ...val, padding: "4px 0 2px 12px" }}>{valor(t.prazoDias, t.prazoComOpcionais)}</td></tr>
+        </tbody>
+      </table>
+    </div>
   );
 }
 
