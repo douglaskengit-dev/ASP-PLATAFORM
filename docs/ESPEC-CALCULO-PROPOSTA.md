@@ -489,3 +489,5 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     de produto todos circulares usam `cscan-circular.jpg`; torre e tanque
     retangular usam `cscan.jpg`. Enquanto o arquivo circular não existir na
     pasta do modelo, sai a imagem geral (`RESERVA` em arquivos.ts).
+  - `cscan-circular.jpg` adicionado ao modelo (dez/2026): tanque circular já
+    sai com o C-Scan circular.

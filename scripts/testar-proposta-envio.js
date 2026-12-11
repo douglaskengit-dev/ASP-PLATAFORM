@@ -425,10 +425,11 @@ test("C-Scan de exemplo: circular para tanque circular, retangular para torre e 
   assert.ok(!tanqueCircular([TORRE]) && !tanqueCircular([AGUA, TORRE]) && !tanqueCircular([]));
 });
 
-test("C-Scan circular: sem arquivo próprio, usa a imagem geral", async () => {
+test("C-Scan circular: imagem própria, diferente da retangular", async () => {
   const { lerImagem } = require(path.join(RAIZ, "lib/propostas/envio/arquivos.ts"));
   const circ = await lerImagem("modelo:cscan-circular.jpg");
-  assert.ok(circ && circ.largura > 100, "a imagem sai mesmo sem o arquivo circular");
+  const ret = await lerImagem("modelo:cscan.jpg");
+  assert.ok(circ && ret && !circ.dados.equals(ret.dados), "o tanque circular tem o seu próprio C-Scan");
 });
 
 test("Check list da proposta: o ajuste do Comercial substitui o padrão", () => {
