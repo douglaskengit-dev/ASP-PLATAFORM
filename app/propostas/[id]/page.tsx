@@ -110,6 +110,9 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setAjustes((a) => {
       const novo: AjusteItem = { ...(a[id] || {}), ...patch };
       for (const k of Object.keys(novo) as (keyof AjusteItem)[]) if (novo[k] === undefined || novo[k] === null) delete novo[k];
+      // Ao mexer na mobilização, a escolha em vigor fica gravada (o padrão é por fase).
+      if (id === "mobilizacao" && res?.podePorFase && novo.fretes?.porFase == null && novo.fretes?.mobilizacoes == null)
+        novo.fretes = { ...(novo.fretes || {}), porFase: res.porFase };
       const out = { ...a };
       if (Object.keys(novo).length) out[id] = novo; else delete out[id];
       return out;
@@ -133,7 +136,9 @@ export default function PropostaPage({ params }: { params: { id: string } }) {
     setAjustes((a) => {
       const mob: AjusteItem = { ...(a[itemId] || {}) };
       const f: Fretes = { ...(mob.fretes || {}) };
-      if (k === "porFase") { delete f.mobilizacoes; if (n) f.porFase = true; else delete f.porFase; }
+      if (k === "porFase") { delete f.mobilizacoes; f.porFase = !!n; }
+      // Ao mexer na mobilização, a escolha em vigor fica gravada (o padrão é por fase).
+      else if (itemId === "mobilizacao" && f.porFase == null && f.mobilizacoes == null && res?.podePorFase) f.porFase = res.porFase;
       else if (n != null) f[k] = n; else delete f[k];
       if (Object.keys(f).length) mob.fretes = f; else delete mob.fretes;
       const out = { ...a };

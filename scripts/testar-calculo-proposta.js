@@ -326,13 +326,28 @@ test("validarAjustes exige justificativa e descarta itens que não existem", () 
 // ── Correções da revisão de QA ───────────────────────────────────────────────
 const { horaDe, numeroDe, pendencias, QUESTIONARIOS, textoDoValor } = require(path.join(RAIZ, "lib/questionarios/definicoes.ts"));
 
+test("mobilização por fase é o padrão; a já ajustada sem a escolha gravada continua única", () => {
+  const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], descarte: "separacao",
+    equipamentos: [{ tag: "TR", celulas: "1", comprimento: "10", largura: "10", sedimentos: "10" }] } }];
+  const padrao = proposta(q);
+  assert.equal(padrao.porFase, true);
+  assert.deepEqual(padrao.itens.map((i) => i.titulo.split(" – ")[0]), ["Fase 1: mobilização e desmobilização", "Fase 1: inspeção visual e batimetria",
+    "Fase 2: mobilização e desmobilização", "Fase 2: limpeza e separação dos resíduos"]);
+  assert.equal(proposta(q, { ajustes: { mobilizacao: { fretes: { porFase: false } } } }).porFase, false, "desmarcada: uma só");
+  assert.equal(proposta(q, { ajustes: { mobilizacao: { fretes: { caminhao: 100 } } } }).porFase, false, "já ajustada antes do padrão: não muda");
+  assert.equal(proposta(q, { ajustes: { mobilizacao: { preco: 1000, justificativa: "x" } } }).porFase, false);
+  const { validarAjustes } = require(path.join(RAIZ, "lib/propostas/ajustes.ts"));
+  assert.equal(validarAjustes({ mobilizacao: { fretes: { porFase: false } } }, new Set(["mobilizacao"])).ajustes.mobilizacao.fretes.porFase, false);
+});
+
 test("item opcional não encarece a mobilização nem a integração do total", () => {
   const resp = { servicos: ["inspecao_visual", "limpeza"], seg_integracao: "sim", seg_integracao__detalhe: "2",
     equipamentos: [{ tag: "TQ", formato: "circular", diametro: "10", altura: "5", sedimentos: "10" }] };
   const q = [{ id: "a", tipo: "agua", respostas: resp }];
+  // Uma mobilização só (o padrão, com inspeção e limpeza, é uma por fase).
   const limp = servicos(proposta(q)).find((i) => i.servico === "limpeza");
   const so = proposta([{ id: "a", tipo: "agua", respostas: { ...resp, servicos: ["inspecao_visual"] } }]);
-  const opc = proposta(q, { ajustes: { [limp.id]: { opcional: true, paralelo: true } } });
+  const opc = proposta(q, { ajustes: { mobilizacao: { fretes: { porFase: false } }, [limp.id]: { opcional: true, paralelo: true } } });
   perto(opc.totais.preco, so.totais.preco, 0.05);
   // a viagem da equipe do opcional fica no próprio item
   assert.ok(servicos(opc).find((i) => i.servico === "limpeza").custos.some((c) => c.descricao.includes("dia de viagem")));
@@ -452,7 +467,7 @@ test("envio só de aprovada; encerrada não muda; validade e datas", () => {
 test("planilha 55MG26: visual sem robô e sem gerador; relatório, rádios e banheiro por fase; andaime na limpeza", () => {
   const q = [{ id: "t", tipo: "torre", respostas: { servicos: ["visual_batimetria", "limpeza"], descarte: "separacao", seg_energia: "nao", seg_banheiro: "nao",
     equipamentos: [{ tag: "TR-5902", celulas: "12", comprimento: "50", largura: "20", sedimentos: "10" }] } }];
-  const r0 = proposta(q, { distanciaKm: 1900 });
+  const r0 = proposta(q, { distanciaKm: 1900, ajustes: { mobilizacao: { fretes: { porFase: false } } } });
   const vis = r0.itens.find((i) => i.servico === "visual_batimetria"), limp = r0.itens.find((i) => i.servico === "limpeza");
   const tem = (i, d) => i.custos.some((c) => c.descricao.startsWith(d));
   assert.equal(vis.robo, false, "robô desligado por padrão na visual");

@@ -682,7 +682,11 @@ export function calcularProposta(ent: EntradaCalculo): ResultadoCalculo {
   const fasesAtivas = new Set(ativos.filter((x) => !x.b.manual).map(faseDe));
   const podePorFase = fasesAtivas.size > 0 && !fasesAtivas.has(null) && fasesAtivas.has(1) && fasesAtivas.has(2);
   const fretes0 = aj.mobilizacao?.fretes;
-  const porFase = podePorFase && (fretes0?.porFase === true || (typeof fretes0?.mobilizacoes === "number" && fretes0.mobilizacoes > 1));
+  // Padrão: uma mobilização por fase. Proposta em que a mobilização já foi
+  // ajustada sem essa escolha gravada (anterior ao padrão) continua com uma só.
+  const intocada = !aj.mobilizacao || Object.keys(aj.mobilizacao).every((k) => k === "fretes" && Object.keys(fretes0 || {}).every((c) => c === "porFase"));
+  const porFase = podePorFase && (typeof fretes0?.porFase === "boolean" ? fretes0.porFase
+    : (typeof fretes0?.mobilizacoes === "number" ? fretes0.mobilizacoes > 1 : intocada));
   const fx = faixaMobilizacao(p, ent.distanciaKm);
   interface Grupo { id: string; fase: 1 | 2 | null; itens: Prep[]; base: Set<Prep>; opcional: boolean; equipe: Equipe; n: number; diasMob: number }
   const grupoDe = (id: string, fase: 1 | 2 | null, itensG: Prep[]): Grupo => {

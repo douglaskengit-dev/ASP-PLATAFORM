@@ -496,3 +496,9 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     etapa do cronograma, com as pessoas da equipe: serviço = equipe do item;
     mobilização, integração e desmobilização = maior equipe da fase). PDF
     desenha com Views; Word desenha em tabela de células pintadas.
+  - Mobilização por fase como padrão (dez/2026): com Fase 1 e Fase 2 na
+    proposta, `porFase` vale `true` quando não há escolha gravada e o ajuste
+    "mobilizacao" está intocado; `fretes.porFase: false` grava a escolha de
+    uma mobilização só. Proposta com a mobilização já ajustada (fretes,
+    preço, dias) e sem a escolha gravada continua com uma. A tela grava a
+    escolha em vigor ao mexer na mobilização.
