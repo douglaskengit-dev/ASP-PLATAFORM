@@ -160,6 +160,20 @@ test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)",
   assert.equal(it.sedimento.diasBombeamento, 41);
   assert.equal(it.dias, 43);
   perto(it.diasCusto, 42.58);
+  assert.equal(it.sedimento.margem, 15);
+  assert.equal(it.sedimento.informado.margem, false);
+  perto(it.sedimento.diasSemMargem, 35.29);
+  // Margem de dias informada na proposta: 30% em vez dos 15% da tabela; 0 tira a margem.
+  const com = (m) => servicos(proposta(q, { ajustes: { [id]: { sedimento: { ...aj[id].sedimento, margem: m }, justificativa: "x" } } }))[0];
+  const m30 = com(30);
+  assert.equal(m30.sedimento.margem, 30);
+  assert.equal(m30.sedimento.margemPadrao, 15);
+  assert.equal(m30.sedimento.informado.margem, true);
+  assert.equal(m30.sedimento.diasBombeamento, 46);
+  perto(m30.diasCusto, 47.88);
+  assert.ok(m30.memoria.some((l) => /margem de dias de 30% informada pelo Comercial/.test(l)));
+  assert.equal(com(0).sedimento.diasBombeamento, 36);
+  assert.ok(m30.custo > it.custo);
   perto(it.custos.find((c) => c.descricao.startsWith("Cage bag")).qtd, 508.17);
   perto(it.custos.find((c) => c.descricao.startsWith("Cage bag")).total, 33030.96);
   perto(it.custos.find((c) => c.descricao.startsWith("Floculante")).total, 16618.70);
@@ -176,6 +190,9 @@ test("sedimento informado pelo Comercial reproduz a planilha 55MG26 (Mataripe)",
   assert.ok("erro" in validarAjustes({ [id]: { sedimento: { alturaCm: 25 } } }, ids));
   assert.deepEqual(validarAjustes(aj, ids).ajustes[id].sedimento, { area: 996.8, alturaCm: 25.49, vazao: 1.2 });
   assert.ok("erro" in validarAjustes({ [id]: { sedimento: { vazao: 0 }, justificativa: "x" } }, ids));
+  assert.ok("erro" in validarAjustes({ [id]: { sedimento: { margem: 250 }, justificativa: "x" } }, ids));
+  assert.ok("erro" in validarAjustes({ [id]: { sedimento: { margem: 20 } } }, ids));
+  assert.deepEqual(validarAjustes({ [id]: { sedimento: { margem: 0 }, justificativa: "x" } }, ids).ajustes[id].sedimento, { margem: 0 });
   assert.equal(validarAjustes({ mobilizacao: { sedimento: { area: 1 }, justificativa: "x" } }, ids).ajustes.mobilizacao.sedimento, undefined);
 });
 

@@ -25,6 +25,7 @@ export const LIMITES_SEDIMENTO: Record<keyof SedimentoAjuste, { rotulo: string; 
   area: { rotulo: "Área a limpar (m²)", min: 0.01, max: 1e6 },
   alturaCm: { rotulo: "Altura do sedimento (cm)", min: 0, max: 2000 },
   vazao: { rotulo: "Vazão da bomba (m³/h)", min: 0.01, max: 500 },
+  margem: { rotulo: "Margem de dias (%)", min: 0, max: 200 },
 };
 
 export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajustes: Ajustes } | { erro: string } {
@@ -95,7 +96,7 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
       }
       if (ex.length) r.extras = ex;
     }
-    // Sedimento (itens de limpeza): área, altura e vazão informadas.
+    // Sedimento (itens de limpeza): área, altura, vazão e margem de dias informadas.
     if (a.sedimento && typeof a.sedimento === "object" && !Array.isArray(a.sedimento) && /:limpeza:/.test(id)) {
       const s: SedimentoAjuste = {};
       for (const [k, lim] of Object.entries(LIMITES_SEDIMENTO) as [keyof SedimentoAjuste, (typeof LIMITES_SEDIMENTO)[keyof SedimentoAjuste]][]) {

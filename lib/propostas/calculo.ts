@@ -53,12 +53,16 @@ export function valorFrete(f: Fretes | undefined, k: ChaveFrete): number | null 
 /** Dados do cálculo de sedimentos que o Comercial informa num item de
  *  limpeza (vazio = o que veio do questionário / da tabela de preços).
  *  Ex.: altura medida na batimetria, só as células que a ASP limpa. */
-export interface SedimentoAjuste { area?: number | null; alturaCm?: number | null; vazao?: number | null }
+export interface SedimentoAjuste { area?: number | null; alturaCm?: number | null; vazao?: number | null;
+  /** Margem de dias do bombeamento, em % (vazio = a da tabela de preços). */
+  margem?: number | null }
 /** Cálculo de sedimentos de um item de limpeza (para a tela e o documento). */
 export interface SedimentoCalculado {
   area: number | null; alturaCm: number | null; volume: number; vazao: number; horas: number; diasBombeamento: number;
+  /** Margem de dias usada no bombeamento (%), a da tabela de preços e os dias sem ela. */
+  margem: number; margemPadrao: number; diasSemMargem: number;
   /** O que veio do Comercial (e não do questionário/tabela). */
-  informado: { area: boolean; alturaCm: boolean; vazao: boolean };
+  informado: { area: boolean; alturaCm: boolean; vazao: boolean; margem: boolean };
   /** Área calculada pelo questionário (antes do ajuste). */
   areaQuestionario: number | null; alturaQuestionario: number | null; vazaoPadrao: number;
 }
@@ -275,11 +279,13 @@ function limpezaSedimentos(
 ): { dias: number; diasCusto: number; memoria: string[]; avisos: string[]; estimado: boolean; consumo: LinhaCusto[]; separacao: boolean; sedimento: SedimentoCalculado } {
   const memoria: string[] = [], avisos: string[] = [];
   let estimado = false;
-  const seg = (p.pct_seguranca_dias ?? 15) / 100;
+  const margemPadrao = p.pct_seguranca_dias ?? 15;
   const { horas, texto: horasTexto } = horasPorDia(p, r);
   const vazaoPadrao = p.vazao_bomba || 1.5;
   // O que o Comercial informou vale mais que o questionário e a tabela.
-  const inf = { area: valido(aj?.area) && aj!.area! > 0, alturaCm: valido(aj?.alturaCm), vazao: valido(aj?.vazao) && aj!.vazao! > 0 };
+  const inf = { area: valido(aj?.area) && aj!.area! > 0, alturaCm: valido(aj?.alturaCm), vazao: valido(aj?.vazao) && aj!.vazao! > 0, margem: valido(aj?.margem) };
+  const margem = inf.margem ? aj!.margem! : margemPadrao;
+  const seg = margem / 100;
   const area = inf.area ? aj!.area! : areaQ;
   const sedCm = inf.alturaCm ? aj!.alturaCm! : sedQ;
   const vazao = inf.vazao ? aj!.vazao! : vazaoPadrao;
@@ -294,7 +300,7 @@ function limpezaSedimentos(
   memoria.push(areaTexto);
   memoria.push(`Volume = ${fmt(area ?? 0)} m² × ${fmt((sedCm ?? 0) / 100, 4)} m = ${fmt(vol)} m³${inf.alturaCm ? ` (altura de ${fmt(sedCm!)} cm informada pelo Comercial; questionário: ${sedQ != null ? `${fmt(sedQ)} cm` : "em branco"})` : ""}`);
   memoria.push(`Rendimento = ${fmt(vazao)} m³/h${inf.vazao ? " (vazão informada pelo Comercial)" : ""} × ${horasTexto} = ${fmt(rend)} m³/dia`);
-  memoria.push(`Bombeamento = ⌈ ${fmt(vol)} ÷ ${fmt(rend)} × ${fmt(1 + seg)} ⌉ = ${bomb} dia(s)`);
+  memoria.push(`Bombeamento = ⌈ ${fmt(vol)} ÷ ${fmt(rend)} × ${fmt(1 + seg)} ⌉ = ${bomb} dia(s)${inf.margem ? ` (margem de dias de ${fmt(margem)}% informada pelo Comercial; tabela de preços: ${fmt(margemPadrao)}%)` : ` (margem de dias de ${fmt(margem)}%)`}`);
   memoria.push(`${montagemTexto}: ${montagem} dia(s)`);
   const consumo: LinhaCusto[] = [];
   const separacao = r.descarte === "separacao";
@@ -311,6 +317,7 @@ function limpezaSedimentos(
   }
   const sedimento: SedimentoCalculado = {
     area, alturaCm: sedCm, volume: r2(vol), vazao, horas, diasBombeamento: bomb, informado: inf,
+    margem, margemPadrao, diasSemMargem: vol > 0 ? r2(vol / rend) : 0,
     areaQuestionario: areaQ, alturaQuestionario: sedQ, vazaoPadrao,
   };
   const diasCusto = r6(bombExato + montagem);

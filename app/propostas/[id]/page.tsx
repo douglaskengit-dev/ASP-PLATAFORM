@@ -624,21 +624,22 @@ function LinhaItem({ i, aceito, aj, aberto, editavel, margemMinima, porFase, onA
   );
 }
 
-/** Dados do cálculo de sedimentos do item (área, altura, vazão): vazio =
+/** Dados do cálculo de sedimentos do item (área, altura, vazão, margem de dias): vazio =
  *  o que veio do questionário e da tabela de preços. */
 function AjusteSedimento({ i, aj, onMudar }: { i: ItemCalculado; aj: AjusteItem; onMudar: (patch: Partial<AjusteItem>) => void }) {
   const s = i.sedimento!;
   const num = (v: string) => { const n = lerNumeroDecimal(v); return n == null || Number.isNaN(n) ? null : n; };
-  const mudar = (k: "area" | "alturaCm" | "vazao", v: number | null) => {
+  const mudar = (k: keyof typeof LIMITES_SEDIMENTO, v: number | null) => {
     const novo = { ...(aj.sedimento || {}) };
     if (v == null) delete novo[k]; else novo[k] = v;
     onMudar({ sedimento: Object.keys(novo).length ? novo : undefined });
   };
   const f = (n: number | null, casas = 2) => (n == null ? "em branco" : n.toLocaleString("pt-BR", { maximumFractionDigits: casas }));
-  const campos: { k: "area" | "alturaCm" | "vazao"; padrao: string }[] = [
+  const campos: { k: keyof typeof LIMITES_SEDIMENTO; padrao: string }[] = [
     { k: "area", padrao: s.areaQuestionario == null ? "em branco" : f(s.areaQuestionario) },
     { k: "alturaCm", padrao: s.alturaQuestionario == null ? "em branco" : f(s.alturaQuestionario) },
     { k: "vazao", padrao: f(s.vazaoPadrao) },
+    { k: "margem", padrao: f(s.margemPadrao) },
   ];
   return (
     <fieldset style={{ border: "1px solid var(--borda)", borderRadius: 8, padding: "8px 12px", margin: "10px 0 0" }}>
@@ -654,8 +655,8 @@ function AjusteSedimento({ i, aj, onMudar }: { i: ItemCalculado; aj: AjusteItem;
       </div>
       <p className="detalhe" style={{ margin: "6px 0 0" }}>
         Volume: <strong>{f(s.volume)} m³</strong> ({f(s.area)} m² × {f(s.alturaCm)} cm) · {f(s.vazao)} m³/h × {f(s.horas)} h/dia ·
-        bombeamento: <strong>{s.diasBombeamento} dia(s)</strong> com a folga de segurança.
-        Em branco vale o questionário (área e altura) e a tabela de preços (vazão). Use a altura medida na batimetria e só a área que a ASP vai limpar.
+        bombeamento: <strong>{s.diasBombeamento} dia(s)</strong> ({f(s.diasSemMargem)} dia(s) + margem de {f(s.margem)}%).
+        Em branco vale o questionário (área e altura) e a tabela de preços (vazão e margem de dias). Use a altura medida na batimetria e só a área que a ASP vai limpar.
       </p>
     </fieldset>
   );
