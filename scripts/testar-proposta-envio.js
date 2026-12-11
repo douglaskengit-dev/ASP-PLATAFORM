@@ -121,8 +121,8 @@ test("preços: total do cálculo e stand-by sugerido", () => {
 
 test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, R$/m³ com a inspeção dentro", async () => {
   // Limpeza da torre vem opcional (depende da batimetria): aqui o cliente contrata tudo.
-  const r0 = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 100, margemPct: 25 });
-  const ajustes = { [r0.itens.find((i) => i.servico === "limpeza").id]: { opcional: false } };
+  const r0 = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 100, margemPct: 25, ajustes: { mobilizacao: { fretes: { porFase: false } } } });
+  const ajustes = { mobilizacao: { fretes: { porFase: false } }, [r0.itens.find((i) => i.servico === "limpeza").id]: { opcional: false } };
   const r = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 100, margemPct: 25, ajustes });
   const exemplo = (qs, extra) => exemploBase(qs, { resultado: r, ...extra });
   const mob = r.itens.find((i) => i.id === "mobilizacao");
@@ -150,7 +150,7 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
   assert.match(tab.rotuloTotal, /^Total consolidado para .* m³$/);
   assert.equal(tab.total, moeda(r.totais.preco), "o total não muda");
   // Limpeza opcional: R$/m³ na tabela dos opcionais; a inspeção fica na principal.
-  const op = exemploBase([TORRE], { dados }).secoes.find((s) => s.titulo === "PREÇOS").elementos.filter((e) => e.t === "precos");
+  const op = exemploBase([TORRE], { dados, resultado: r0 }).secoes.find((s) => s.titulo === "PREÇOS").elementos.filter((e) => e.t === "precos");
   assert.equal(op.length, 2);
   assert.deepEqual(op[1].itens.map((i) => i.unidade), ["R$/m³"]);
   assert.ok(!op[1].itens[0].descricao.includes("inclui"));
@@ -184,7 +184,7 @@ test("tabela de preços como a 55/MG/26 Rev2: mobilização e desmobilização, 
 test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estimativa, LC, cronograma e histórico", async () => {
   const r0 = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 1900, margemPct: 25 });
   const idL = r0.itens.find((i) => i.servico === "limpeza").id;
-  const ajustes = { [idL]: { opcional: false, sedimento: { area: 996.8, alturaCm: 25.4815, vazao: 1.2 }, justificativa: "batimetria" } };
+  const ajustes = { mobilizacao: { fretes: { porFase: false } }, [idL]: { opcional: false, sedimento: { area: 996.8, alturaCm: 25.4815, vazao: 1.2 }, justificativa: "batimetria" } };
   const r = calcularProposta({ parametros: P, questionarios: [TORRE], distanciaKm: 1900, margemPct: 25, ajustes });
   const doc = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10", precoPorM3: true, mobDesmobSeparadas: true, embutirInspecao: true, comCronograma: true, comHistorico: true, codigoNosTermos: true } });
   const sec = (t) => doc.secoes.find((s) => s.titulo === t);

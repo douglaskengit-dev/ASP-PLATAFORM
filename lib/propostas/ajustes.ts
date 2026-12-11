@@ -129,6 +129,7 @@ export function validarAjustes(bruto: unknown, idsValidos: Set<string>): { ajust
         if (nMob != null && (typeof nMob !== "number" || !Number.isInteger(nMob) || nMob < 1 || nMob > LIMITE_MOBILIZACOES))
           return { erro: `Nº de mobilizações: de 1 a ${LIMITE_MOBILIZACOES}.` };
         if (porFase === true || (porFase == null && typeof nMob === "number" && nMob > 1)) f.porFase = true;
+        else if (porFase === false || (porFase == null && nMob === 1)) f.porFase = false;
       }
       if (Object.keys(f).length) r.fretes = f;
     }
