@@ -506,3 +506,7 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
 ### Margem de dias por item de limpeza
 
 No quadro Cálculo de sedimentos, o Comercial pode informar a Margem de dias (%) do bombeamento daquele item (`ajustes[id].sedimento.margem`, 0 a 200). Em branco vale `pct_seguranca_dias` da tabela de preços. Entra nos dias de bombeamento (prazo e custo) e no floculante e polímero; pede justificativa, como os outros dados de sedimento. Os demais serviços continuam com a margem da tabela.
+
+### Quadro Dias da proposta
+
+`totais.dias` (`ResumoDias`) abre o prazo para a apresentação ao cliente: `operacao` (serviços, mesma regra do prazo: sequência ou o maior paralelo), `fases` (Fase 1 = inspeção, Fase 2 = limpeza, só em torre e tanque de água; vazio nos demais), `mobilizacao` (dias de viagem, com `mobilizacoes` por fase quando há uma por fase) e `integracao`. Operação + mobilização + integração = `prazoDias`. Os campos `comOpcionais` incluem os itens opcionais. A tela mostra o quadro ao lado da Composição do preço, com os Dias em operação em destaque.
