@@ -175,7 +175,7 @@ export default function DocumentoCliente({ id, sujo, temDocumento }: { id: strin
           <h3 style={{ fontSize: 14, margin: "16px 0 6px" }}>Seções opcionais</h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             {([
-              ["comCronograma", "Incluir a seção Cronograma (etapas com a duração e mão de obra, tiradas do cálculo)"],
+              ["comCronograma", "Incluir a seção Cronograma e Histograma (etapas com a duração, mão de obra e gráfico de pessoas por etapa, tirados do cálculo)"],
               ["comHistorico", "Incluir a seção Histórico e capacidade da ASP"],
               ["codigoNosTermos", "Mostrar o código do serviço (LC) também nos Termos e condições"],
             ] as [string, string][]).map(([k, rot]) => (

@@ -491,3 +491,8 @@ Regra em `lib/propostas/fluxo.ts` (testada em `npm run teste:proposta`), rotas
     pasta do modelo, sai a imagem geral (`RESERVA` em arquivos.ts).
   - `cscan-circular.jpg` adicionado ao modelo (dez/2026): tanque circular já
     sai com o C-Scan circular.
+  - Histograma de mão de obra (dez/2026): a seção passa a se chamar
+    "CRONOGRAMA E HISTOGRAMA" e ganha o elemento `barras` (uma barra por
+    etapa do cronograma, com as pessoas da equipe: serviço = equipe do item;
+    mobilização, integração e desmobilização = maior equipe da fase). PDF
+    desenha com Views; Word desenha em tabela de células pintadas.

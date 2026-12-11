@@ -216,19 +216,25 @@ test("documento como a 55/MG/26 Rev2: escopo com o sedimento do cálculo, estima
   assert.match(txt("FORNECIMENTOS"), /Bags filtrantes para 254 m³ de resíduos/);
   assert.match(txt("FORNECIMENTOS"), /10 Lances de mangotes/);
   // Cronograma: mobilização, serviços, desmobilização e total = prazo.
-  const cr = sec("CRONOGRAMA").elementos.find((x) => x.t === "tabela");
+  const cr = sec("CRONOGRAMA E HISTOGRAMA").elementos.find((x) => x.t === "tabela");
   assert.deepEqual(cr.cab, ["Etapa", "Atividade", "Duração"]);
   assert.match(cr.linhas[0][1], /^Mobilização/);
   assert.match(cr.linhas[cr.linhas.length - 2][1], /^Desmobilização/);
   assert.deepEqual(cr.linhas[cr.linhas.length - 1].slice(1), ["Total", `${r.totais.prazoDias.toLocaleString("pt-BR")} dias`]);
-  assert.match(txt("CRONOGRAMA"), /Mão de obra/);
+  assert.match(txt("CRONOGRAMA E HISTOGRAMA"), /Mão de obra/);
+  // Histograma: uma barra por etapa do cronograma, com as pessoas da equipe.
+  const hg = sec("CRONOGRAMA E HISTOGRAMA").elementos.find((x) => x.t === "barras");
+  assert.equal(hg.titulo, "Histograma de Mão de Obra");
+  assert.equal(hg.itens.length, cr.linhas.length - 1);
+  assert.equal(hg.itens[0].rotulo, "Mobilização");
+  assert.ok(hg.itens.every((b) => b.valor > 0));
   // Termos: código do serviço. Histórico e aplicações típicas.
   assert.ok(sec("TERMOS E CONDIÇÕES").elementos.some((x) => x.t === "termo" && x.titulo === "Código do serviço" && x.valor === "7.10"));
   assert.match(txt("HISTÓRICO E CAPACIDADE DA ASP"), /mais de 20 anos/);
   assert.match(txt("INTRODUÇÃO DA TÉCNICA"), /Aplicações típicas da tecnologia/);
   // Sem código e sem cronograma: nada disso aparece. Tanque de água continua com 30 m.
   const sem = exemploBase([TORRE], { resultado: r, dados: { codigoServico: "7.10" } });
-  assert.ok(!sem.secoes.some((s) => s.titulo === "CRONOGRAMA" || s.titulo === "HISTÓRICO E CAPACIDADE DA ASP"), "seções opcionais vêm desligadas");
+  assert.ok(!sem.secoes.some((s) => s.titulo === "CRONOGRAMA E HISTOGRAMA" || s.titulo === "HISTÓRICO E CAPACIDADE DA ASP"), "seções opcionais vêm desligadas");
   assert.ok(!sem.secoes.find((s) => s.titulo === "TERMOS E CONDIÇÕES").elementos.some((x) => x.t === "termo" && x.titulo === "Código do serviço"));
   assert.ok(sem.secoes.find((s) => s.titulo === "PREÇOS").elementos.find((x) => x.t === "precos").comLc, "o código continua na coluna LC");
   // Fotos ao lado das características e imagens da filtragem, decantação e anexos.

@@ -334,16 +334,20 @@ export function linhasDePreco(itens: ItemCalculado[], d: DadosDocumento): { linh
  *  desmobilização; por fase quando há uma mobilização por fase) e a mão de obra. */
 export function cronograma(principais: ItemCalculado[], total: string): Elemento[] {
   const dias = (n: number) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${n === 1 ? "dia" : "dias"}`;
-  const etapas: [string, number][] = [];
+  const etapas: [string, number, number][] = [];
+  const gente = (i?: ItemCalculado) => FUNCOES.reduce((s, f) => s + (i?.equipe?.[f] || 0), 0);
+  const maior = (itens: ItemCalculado[]) => Math.max(0, ...itens.map(gente));
   const mobs = principais.filter((i) => i.tipo !== "servico");
   const servs = principais.filter((i) => i.tipo === "servico" && i.dias > 0);
   const nome = (i: ItemCalculado) => `${maiusc(semFase(i.titulo))}${i.equipamento ? ` – ${i.equipamento}` : ""}`;
   const bloco = (mob: ItemCalculado | undefined, itens: ItemCalculado[], sufixo: string) => {
     const viagem = mob ? (mob.viagem?.dias ?? Math.max(0, mob.dias - (mob.integracao?.dias ?? 0))) : 0;
-    if (viagem > 0) etapas.push([`Mobilização e preparação dos equipamentos${sufixo}`, viagem / 2]);
-    if (mob?.integracao?.dias) etapas.push([`Integração de segurança${sufixo}`, mob.integracao.dias]);
-    for (const i of itens) etapas.push([nome(i), i.dias]);
-    if (viagem > 0) etapas.push([`Desmobilização${sufixo}`, viagem / 2]);
+    // Na viagem e na integração vai a equipe inteira da fase.
+    const todos = maior(itens) || gente(mob) || maior(principais);
+    if (viagem > 0) etapas.push([`Mobilização e preparação dos equipamentos${sufixo}`, viagem / 2, todos]);
+    if (mob?.integracao?.dias) etapas.push([`Integração de segurança${sufixo}`, mob.integracao.dias, todos]);
+    for (const i of itens) etapas.push([nome(i), i.dias, gente(i) || todos]);
+    if (viagem > 0) etapas.push([`Desmobilização${sufixo}`, viagem / 2, todos]);
   };
   const fases = Array.from(new Set(mobs.map((m) => m.fase).filter((f): f is 1 | 2 => !!f))).sort();
   if (fases.length > 1) for (const f of fases) bloco(mobs.find((m) => m.fase === f), servs.filter((i) => faseDoItem(i) === f), ` (${f}ª fase)`);
@@ -360,6 +364,13 @@ export function cronograma(principais: ItemCalculado[], total: string): Elemento
     { t: "lista", itens: equipe.map(([f, n]) => `${String(n).padStart(2, "0")} ${ROTULO_FUNCAO[f]};`) },
     { t: "p", texto: `Total: ${String(pessoas).padStart(2, "0")} profissionais nas fases do projeto.` },
   );
+  // Histograma de mão de obra: pessoas em cada etapa do cronograma.
+  const barras = etapas.map(([a, , n]) => ({ rotulo: a.replace(" e preparação dos equipamentos", ""), valor: n })).filter((b) => b.valor > 0);
+  if (barras.length) {
+    const ns = Array.from(new Set(barras.map((b) => b.valor)));
+    out.push({ t: "barras", titulo: "Histograma de Mão de Obra", itens: barras,
+      nota: ns.length === 1 ? `Equipe de ${String(ns[0]).padStart(2, "0")} profissionais presente em todas as fases do projeto.` : "Profissionais em cada etapa do projeto." });
+  }
   return out;
 }
 
@@ -488,7 +499,7 @@ export function montarDocumento(e: EntradaMontagem): DocumentoProposta {
   if (especificos("fornecimentos"))
     add("FORNECIMENTOS", [{ t: "p", texto: "Para o projeto completo, a ASP fornecerá temporariamente os seguintes equipamentos e serviços:" }, ...els("fornecimentos")]);
 
-  if (d.comCronograma) add("CRONOGRAMA", cronograma(principais, limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias`));
+  if (d.comCronograma) add("CRONOGRAMA E HISTOGRAMA", cronograma(principais, limpo(d.prazo) || `${t.prazoDias.toLocaleString("pt-BR")} dias`));
 
   // Stand-by
   const sug = sugestaoStandby(e.resultado);
