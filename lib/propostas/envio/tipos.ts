@@ -24,6 +24,8 @@ export type Elemento =
   | { t: "ficha"; titulo?: string; linhas: [string, string][];
       /** Até 2 fotos ao lado das características. Linha sem valor = subtítulo. */
       imagens?: Imagem[] }
+  /** Gráfico de barras (histograma de mão de obra: pessoas por etapa). */
+  | { t: "barras"; titulo: string; nota?: string; itens: { rotulo: string; valor: number }[] }
   /** Tabela simples com cabeçalho. */
   | { t: "tabela"; titulo?: string; cab: string[]; linhas: string[][]; larguras?: number[] }
   /** Até 3 imagens lado a lado, com legenda em cada uma e/ou embaixo. */

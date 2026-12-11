@@ -138,6 +138,33 @@ function Elem({ e, sec, cont, imgs }: { e: Elemento; sec: number; cont: { n: num
         {e.linhas.map((l, k) => <View key={k} style={s.tr} wrap={false}>{l.map((c, j) => <Celula key={j} larg={larg(j)} alinhar="center">{c}</Celula>)}</View>)}
       </View>;
     }
+    case "barras": {
+      const max = Math.max(1, ...e.itens.map((b) => b.valor));
+      const passo = Math.ceil(max / 5), topo = Math.ceil(max / passo) * passo, ALT = 150;
+      const niveis = Array.from({ length: topo / passo + 1 }, (_, k) => k * passo);
+      return <View wrap={false} style={{ marginTop: 6, marginBottom: 8 }}>
+        <Text style={[s.b, { fontSize: 11, marginBottom: 6 }]}>{e.titulo}</Text>
+        <View style={{ backgroundColor: "#F7F7F7", padding: 8 }}>
+          {e.nota ? <Text style={{ fontSize: 8, color: "#555555", marginBottom: 10 }}>{e.nota}</Text> : null}
+          <View style={{ flexDirection: "row" }}>
+            <View style={{ width: 18, height: ALT }}>
+              {niveis.map((n) => <Text key={n} style={{ position: "absolute", left: 0, bottom: (n / topo) * ALT - 4, fontSize: 7, color: "#666666" }}>{n}</Text>)}
+            </View>
+            <View style={{ flex: 1, height: ALT }}>
+              {niveis.map((n) => <View key={n} style={{ position: "absolute", left: 0, right: 0, bottom: (n / topo) * ALT, borderBottomWidth: 0.5, borderBottomColor: "#D0D0D0", borderBottomStyle: "dashed" }} />)}
+              <View style={{ flexDirection: "row", height: ALT, alignItems: "flex-end" }}>
+                {e.itens.map((b, k) => <View key={k} style={{ flex: 1, paddingHorizontal: e.itens.length > 6 ? 4 : 12 }}>
+                  <View style={{ height: (b.valor / topo) * ALT, backgroundColor: "#5B9EF5", borderTopLeftRadius: 4, borderTopRightRadius: 4 }} />
+                </View>)}
+              </View>
+            </View>
+          </View>
+          <View style={{ flexDirection: "row", marginLeft: 18, marginTop: 4 }}>
+            {e.itens.map((b, k) => <Text key={k} style={{ flex: 1, fontSize: e.itens.length > 6 ? 6 : 7, color: "#555555", textAlign: "center", paddingHorizontal: 2 }}>{b.rotulo}</Text>)}
+          </View>
+        </View>
+      </View>;
+    }
     case "imagens": {
       const itens = e.itens.slice(0, 3).filter((i) => imgs.get(i.src));
       if (!itens.length) return null;

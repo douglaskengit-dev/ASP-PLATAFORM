@@ -107,6 +107,25 @@ async function elemento(e: Elemento, ctx: { sec: number; sub: { n: number }; mid
       for (const r of e.linhas) linhas.push(linha(r.map((c, i) => celula(tCel(c, {}, "center"), l[i]))));
       return tabela(l, linhas);
     }
+    case "barras": {
+      // Gráfico em tabela: uma linha por nível, célula pintada onde a barra chega.
+      const max = Math.max(1, ...e.itens.map((b) => b.valor));
+      const passo = Math.ceil(max / 8), topo = Math.ceil(max / passo) * passo;
+      const n = e.itens.length, EIXO = 500, VAO = n > 6 ? 120 : 300;
+      const barra = Math.floor((9400 - EIXO - VAO * (n + 1)) / n);
+      const larg = [EIXO, ...e.itens.flatMap(() => [VAO, barra]), VAO];
+      const cel = (w: number, c: string, fundo?: string, v = "bottom") => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${fundo ? `<w:shd w:val="clear" w:color="auto" w:fill="${fundo}"/>` : ""}<w:vAlign w:val="${v}"/></w:tcPr>${c || par("", { depois: 0 })}</w:tc>`;
+      const tr = (alt: number, cels: string[]) => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${alt}" w:hRule="${alt ? "exact" : "auto"}"/></w:trPr>${cels.join("")}</w:tr>`;
+      const linhas: string[] = [];
+      for (let nv = topo; nv >= passo; nv -= passo) linhas.push(tr(Math.round(2800 / (topo / passo)), [
+        cel(EIXO, tCel(String(nv), { tam: 14, cor: "666666" }, "left"), "F7F7F7", "top"),
+        ...e.itens.flatMap((b) => [cel(VAO, "", "F7F7F7"), cel(barra, "", b.valor > nv - passo ? "5B9EF5" : "F7F7F7")]), cel(VAO, "", "F7F7F7")]));
+      linhas.push(tr(0, [cel(EIXO, tCel("0", { tam: 14, cor: "666666" }, "left"), "F7F7F7"),
+        ...e.itens.flatMap((b) => [cel(VAO, "", "F7F7F7"), cel(barra, tCel(b.rotulo, { tam: n > 6 ? 12 : 14, cor: "555555" }, "center"), "F7F7F7")]), cel(VAO, "", "F7F7F7")]));
+      return texto(e.titulo, { antes: 200, manter: true, jc: "left" }, { negrito: true, tam: 22 })
+        + (e.nota ? texto(e.nota, { manter: true, jc: "left", depois: 80 }, { tam: 16, cor: "555555" }) : "")
+        + tabela(larg, linhas, { bordas: false });
+    }
     case "imagens": {
       const n = Math.max(1, Math.min(3, e.itens.length));
       const larg = Math.floor(LARGURA_UTIL / n);
