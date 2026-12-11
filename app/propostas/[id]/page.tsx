@@ -644,14 +644,14 @@ function QuadroDias({ t }: { t: Totais }) {
   ];
   const cel = { padding: "2px 16px 2px 0" }, val = { textAlign: "right" as const, padding: "2px 0 2px 12px", whiteSpace: "nowrap" as const };
   return (
-    <div>
+    <div style={{ marginLeft: "auto", textAlign: "right" }}>
       <p className="detalhe" style={{ margin: "12px 0 4px", fontWeight: 600 }} id="dias-proposta">Dias da proposta</p>
       <div style={{ marginBottom: 6 }}>
         <span className="detalhe">Dias em operação</span>
         <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1.15 }}>{dias(d.operacao)}
           {d.operacaoComOpcionais !== d.operacao && <span className="detalhe" style={{ fontSize: 14, fontWeight: 400 }}> ({nDias(d.operacaoComOpcionais)} com opcionais)</span>}</div>
       </div>
-      <table aria-labelledby="dias-proposta" style={{ borderCollapse: "collapse", fontSize: 14 }}>
+      <table aria-labelledby="dias-proposta" style={{ borderCollapse: "collapse", fontSize: 14, marginLeft: "auto", textAlign: "left" }}>
         <tbody>
           {d.fases.map((f) => <tr key={f.fase}><td style={cel}>{nomeFase[f.fase]}</td><td style={val}>{valor(f.dias, f.comOpcionais)}</td></tr>)}
           {fora.map(([r, v, com, nota]) => (
